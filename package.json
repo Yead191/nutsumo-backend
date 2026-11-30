@@ -44,6 +44,7 @@
     "typescript": "^5.5.3"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@elastic/elasticsearch": "^8.19.1",
     "@socket.io/redis-adapter": "^8.3.0",
     "axios": "^1.13.2",
