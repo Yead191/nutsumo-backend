@@ -15,6 +15,9 @@ import { ElasticArtisanRank } from '../job-matching/elasticRank';
 
 const USER_POPULATE_FIELDS =
   'name email phone image location trade identityStatus verified status';
+// Public profile views: no contact details (contact privacy).
+const PUBLIC_USER_POPULATE_FIELDS =
+  'name image location trade identityStatus verified status';
 
 const upsertMyArtisanProfile = async (
   userId: string,
@@ -139,7 +142,7 @@ const getArtisanProfileById = async (
 
   const profile = await ArtisanProfile.findById(id).populate(
     'user',
-    USER_POPULATE_FIELDS,
+    PUBLIC_USER_POPULATE_FIELDS,
   );
 
   if (!profile) {
@@ -158,7 +161,7 @@ const getArtisanProfileByUserId = async (
 
   let profile = await ArtisanProfile.findOne({ user: userId }).populate(
     'user',
-    USER_POPULATE_FIELDS,
+    PUBLIC_USER_POPULATE_FIELDS,
   );
 
   if (!profile) {
@@ -183,7 +186,7 @@ const getArtisanProfileByUserId = async (
 
     profile = await ArtisanProfile.findById(created._id).populate(
       'user',
-      USER_POPULATE_FIELDS,
+      PUBLIC_USER_POPULATE_FIELDS,
     );
   }
 
@@ -192,7 +195,7 @@ const getArtisanProfileByUserId = async (
 
 const getAllArtisanProfiles = async (query: Record<string, unknown>) => {
   const profileQuery = new QueryBuilder(
-    ArtisanProfile.find().populate('user', USER_POPULATE_FIELDS),
+    ArtisanProfile.find().populate('user', PUBLIC_USER_POPULATE_FIELDS),
     query,
   )
     .search(['businessName', 'trade', 'location', 'bio'])
@@ -366,8 +369,6 @@ const joinStages = (): mongoose.PipelineStage[] => [
         {
           $project: {
             name: 1,
-            email: 1,
-            phone: 1,
             image: 1,
             location: 1,
             trade: 1,

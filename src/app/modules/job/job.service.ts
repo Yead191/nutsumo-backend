@@ -77,6 +77,7 @@ const createJob = async (customerId: string, payload: Partial<IJob>) => {
         typeof payload.latitude === 'number' ? payload.latitude : undefined,
       longitude:
         typeof payload.longitude === 'number' ? payload.longitude : undefined,
+      workMode: payload.workMode === 'REMOTE' ? 'REMOTE' : 'ON_SITE',
     };
 
     const job = await Job.create(jobData);
@@ -332,6 +333,11 @@ const updateJob = async (
     if (payload.preferredDate !== undefined) {
       updateData.preferredDate = payload.preferredDate ?? null;
     }
+    if (payload.workMode === 'ON_SITE' || payload.workMode === 'REMOTE') {
+      updateData.workMode = payload.workMode;
+    }
+    if (typeof payload.latitude === 'number') updateData.latitude = payload.latitude;
+    if (typeof payload.longitude === 'number') updateData.longitude = payload.longitude;
     if (payload.images && payload.images.length > 0) {
       updateData.images = payload.images;
 

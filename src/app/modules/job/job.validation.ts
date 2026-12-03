@@ -56,6 +56,8 @@ const jobPayloadSchema = z.object({
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
 
+  workMode: z.enum(['ON_SITE', 'REMOTE']).optional(),
+
   selectedArtisan: objectIdSchema.nullable().optional(),
 
   images: z.array(z.string()).optional(),

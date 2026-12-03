@@ -73,6 +73,7 @@ const createRegisterUserZodSchema = z.object({
     phone: z.string().optional(),
     role: z.enum([USER_ROLES.USER, USER_ROLES.ARTISAN]).optional(),
     trade: z.string().optional(),
+    referralCode: z.string().trim().max(32).optional(),
   }),
 });
 
@@ -175,6 +176,7 @@ const googleLoginZodSchema = z.object({
     idToken: z.string({
       required_error: 'Google ID token is required',
     }),
+    referralCode: z.string().trim().max(32).optional(),
   }),
 });
 

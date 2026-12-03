@@ -30,6 +30,7 @@ export type IRegisterData = {
   trade?: string
   company?: string
   interest?: string
+  referralCode?: string
 }
 export type IRegisterVendor = {
   fullName: string;

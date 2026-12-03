@@ -8,7 +8,7 @@ import { IArtisanProfile } from './artisanProfile.interface';
 
 const TEXT_INDEX = 'artisan_discovery_text';
 const PUBLIC_USER_FIELDS =
-  'name email phone image location trade identityStatus verified status';
+  'name image location trade identityStatus verified status';
 
 const nameOf = (value: unknown) => {
   if (!value || typeof value !== 'object' || !('name' in value)) return '';
@@ -126,8 +126,6 @@ const syncArtisanSearchDocs = async (profiles: IArtisanProfile[]) => {
           ? {
               _id: user._id,
               name: user.name,
-              email: user.email,
-              phone: user.phone,
               image: user.image,
               location: user.location,
               trade: user.trade,

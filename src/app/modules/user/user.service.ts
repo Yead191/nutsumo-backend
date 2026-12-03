@@ -345,11 +345,13 @@ const getUserService = async (user: JwtPayload, id: any) => {
     result = await User.findById(id)
       .select('-password -authentication')
       .populate('subscription')
-      .populate('artisanProfile');
+      .populate('artisanProfile')
+      .populate('referredBy', 'name email image role referralCode');
   } else {
+    // Contact privacy: other users never get email/phone from this endpoint.
     result = await User.findById(id)
       .select(
-        'name email role location trade verified status image createdAt artisanProfile',
+        'name role location trade verified status image createdAt artisanProfile',
       )
       .populate('artisanProfile');
   }

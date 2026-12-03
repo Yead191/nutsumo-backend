@@ -22,6 +22,33 @@ export type BookingPayoutStatus =
   | 'RELEASED'
   | 'REJECTED';
 
+export type TrackingStatus = 'IDLE' | 'EN_ROUTE' | 'ARRIVED' | 'ENDED';
+
+export interface ITrackingPoint {
+  lat: number;
+  lng: number;
+  accuracy?: number | null; // metres
+  heading?: number | null; // degrees
+  speed?: number | null; // m/s
+  updatedAt: Date;
+}
+
+/**
+ * Live location for on-site jobs. Only the latest point is kept, and only
+ * while the professional is travelling; it is cleared when the trip ends.
+ */
+export interface IBookingTracking {
+  status: TrackingStatus;
+  startedAt?: Date | null;
+  arrivedAt?: Date | null;
+  endedAt?: Date | null;
+  lastLocation?: ITrackingPoint | null;
+  destination?: { lat: number; lng: number; source: 'JOB' | 'CUSTOMER' } | null;
+  distanceKm?: number | null;
+  etaMinutes?: number | null;
+  arrivingSoonNotified?: boolean;
+}
+
 export interface IBooking {
   bookingNumber: string;
   job: Types.ObjectId;
@@ -99,6 +126,8 @@ export interface IBooking {
   payoutNotes?: string;
 
   notes?: string;
+
+  tracking?: IBookingTracking;
 
   createdAt: Date;
   updatedAt: Date;

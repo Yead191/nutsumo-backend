@@ -81,6 +81,11 @@ const jobSchema = new Schema<IJob, JobModel>(
     },
     latitude: { type: Number },
     longitude: { type: Number },
+    workMode: {
+      type: String,
+      enum: ['ON_SITE', 'REMOTE'],
+      default: 'ON_SITE',
+    },
     selectedQuotation: {
       type: Schema.Types.ObjectId,
       ref: 'Quotation',

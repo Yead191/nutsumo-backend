@@ -8,6 +8,7 @@ import { Quotation } from '../quotation/quotation.model';
 import { Booking } from '../booking/booking.model';
 import { Conversation, Message } from './chat.model';
 import { CHAT_EVENTS, userRoom } from './chat.constants';
+import { maskContactInfo } from '../../../shared/contactPrivacy';
 
 const PARTICIPANT_FIELDS = 'name image role';
 
@@ -151,16 +152,21 @@ const sendMessage = async (
   images: string[],
 ) => {
   const conversation = await assertParticipant(conversationId, userId);
-  const body = (text || '').trim();
-  if (!body && images.length === 0) {
+  const raw = (text || '').trim();
+  if (!raw && images.length === 0) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Message cannot be empty');
   }
+
+  // Keep communication on Nutsumo: hide phone numbers, emails and messenger
+  // links so neither side can take the job off the platform.
+  const { text: body, masked } = maskContactInfo(raw);
 
   const message = await Message.create({
     conversation: conversation._id,
     sender: userId,
     text: body,
     images,
+    contactMasked: masked,
     readBy: [userId],
   });
 

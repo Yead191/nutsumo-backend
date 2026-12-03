@@ -1,4 +1,5 @@
 import mongoose, { Types } from 'mongoose';
+import { stripContactDetails } from '../../../shared/contactPrivacy';
 import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
 import { Quotation } from './quotation.model';
@@ -212,7 +213,7 @@ const submitQuotation = async (
 
   return Quotation.findById(quotationDoc._id)
     .populate('job', 'title location budget status category service')
-    .populate('artisan', 'name image phone');
+    .populate('artisan', 'name image');
 };
 
 /**
@@ -279,7 +280,7 @@ const getJobQuotations = async (
     Quotation.find(baseFilter).populate([
       {
         path: 'artisan',
-        select: 'name email phone image location verified',
+        select: 'name image location verified',
         populate: {
           path: 'artisanProfileData',
           select:
@@ -335,6 +336,7 @@ const getSingleQuotation = async (
   if (!quotation) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Quotation not found');
   }
+  if (!isAdmin) stripContactDetails(quotation, ['customer', 'artisan']);
 
   const isArtisan = quotation.artisan?._id?.toString() === userId;
   const isCustomer = quotation.customer?._id?.toString() === userId;
@@ -733,7 +735,6 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
         artisanName: artisanUser.name,
         artisanEmail: artisanUser.email,
         customerName: customerUser?.name || 'Customer',
-        customerPhone: customerUser?.phone,
         jobTitle: job.title,
         jobId: String(job._id),
         bookingNumber,
@@ -748,7 +749,6 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
         customerName: customerUser.name,
         customerEmail: customerUser.email,
         artisanName: artisanUser?.name || 'Artisan',
-        artisanPhone: artisanUser?.phone,
         jobTitle: job.title,
         jobId: String(job._id),
         bookingNumber,

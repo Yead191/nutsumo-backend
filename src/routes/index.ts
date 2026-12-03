@@ -30,6 +30,7 @@ import { ReviewRoutes } from '../app/modules/review/review.route';
 import { JobAlertRoutes } from '../app/modules/jobAlert/jobAlert.route';
 import { WalletRoutes } from '../app/modules/wallet/wallet.route';
 import { ChatRoutes } from '../app/modules/chat/chat.route';
+import { ReferralRoutes } from '../app/modules/referral/referral.route';
 import { AssistantRoutes } from '../app/modules/assistant/assistant.route';
 const router = express.Router();
 
@@ -230,6 +231,10 @@ const apiRoutes = [
   {
     path: '/assistant',
     route: AssistantRoutes,
+  },
+  {
+    path: '/referral',
+    route: ReferralRoutes,
   },
 ];
 

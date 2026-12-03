@@ -18,6 +18,8 @@ export interface IMessage {
   sender: Types.ObjectId;
   text: string;
   images: string[];
+  /** True when phone numbers/emails/messenger links were hidden from the text. */
+  contactMasked?: boolean;
   readBy: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;

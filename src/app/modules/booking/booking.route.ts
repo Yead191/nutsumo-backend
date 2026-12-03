@@ -5,6 +5,10 @@ import auth from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
 import { USER_ROLES } from '../../../enums/user';
+import {
+  TrackingController,
+  TrackingValidation,
+} from './booking.tracking.controller';
 
 const router = express.Router();
 
@@ -120,6 +124,43 @@ router
     auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
     validateRequest(BookingValidation.releasePayoutValidationSchema),
     BookingController.releaseBookingPayout,
+  );
+
+// Live location tracking (on-site jobs). Participants only; admins excluded.
+router
+  .route('/:id/tracking')
+  .get(auth(USER_ROLES.USER, USER_ROLES.ARTISAN), TrackingController.getTracking);
+
+router
+  .route('/:id/tracking/start')
+  .post(
+    auth(USER_ROLES.ARTISAN),
+    validateRequest(TrackingValidation.pointSchema),
+    TrackingController.startTrip,
+  );
+
+router
+  .route('/:id/tracking/location')
+  .patch(
+    auth(USER_ROLES.ARTISAN),
+    validateRequest(TrackingValidation.pointSchema),
+    TrackingController.updateLocation,
+  );
+
+router
+  .route('/:id/tracking/arrive')
+  .post(auth(USER_ROLES.ARTISAN), TrackingController.markArrived);
+
+router
+  .route('/:id/tracking/stop')
+  .post(auth(USER_ROLES.ARTISAN), TrackingController.stopTrip);
+
+router
+  .route('/:id/tracking/destination')
+  .patch(
+    auth(USER_ROLES.USER),
+    validateRequest(TrackingValidation.destinationSchema),
+    TrackingController.setDestination,
   );
 
 // 12. Single Booking Details

@@ -16,6 +16,8 @@ export interface IJob {
   location: string;
   latitude?: number | null;
   longitude?: number | null;
+  /** ON_SITE: the professional travels to the customer (live tracking applies). */
+  workMode?: 'ON_SITE' | 'REMOTE';
 
   budget?: number | null;
   preferredDate?: Date | null;

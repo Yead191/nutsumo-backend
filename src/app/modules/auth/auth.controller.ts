@@ -99,8 +99,8 @@ const registerVendor = catchAsync(async (req: Request, res: Response, next: Next
 });
 
 const loginWithGoogle = catchAsync(async (req: Request, res: Response) => {
-  const { idToken } = req.body;
-  const result = await AuthService.loginWithGoogleToDB(idToken);
+  const { idToken, referralCode } = req.body;
+  const result = await AuthService.loginWithGoogleToDB(idToken, referralCode);
 
   sendResponse(res, {
     success: true,

@@ -34,6 +34,11 @@ export interface IUser {
   identityStatus?: 'not_submitted' | 'pending' | 'verified' | 'needs_update';
   identityRejectionReason?: string;
 
+  // Referral tracking (no rewards; who invited whom)
+  referralCode?: string;
+  referredBy?: Types.ObjectId | null;
+  referredAt?: Date | null;
+
   // Reference to separated ArtisanProfile module
   artisanProfile?: Types.ObjectId | IArtisanProfile;
 

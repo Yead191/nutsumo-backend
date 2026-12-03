@@ -33,6 +33,7 @@ const messageSchema = new Schema<IMessage, MessageModel>(
     sender: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     text: { type: String, default: '', trim: true, maxlength: 4000 },
     images: { type: [String], default: [] },
+    contactMasked: { type: Boolean, default: false },
     readBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
   },
   { timestamps: true },

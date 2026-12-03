@@ -8,6 +8,48 @@ import {
   TAX_RATES,
 } from './booking.constants';
 
+const trackingSchema = new Schema(
+  {
+    status: {
+      type: String,
+      enum: ['IDLE', 'EN_ROUTE', 'ARRIVED', 'ENDED'],
+      default: 'IDLE',
+    },
+    startedAt: { type: Date, default: null },
+    arrivedAt: { type: Date, default: null },
+    endedAt: { type: Date, default: null },
+    lastLocation: {
+      type: new Schema(
+        {
+          lat: { type: Number, required: true },
+          lng: { type: Number, required: true },
+          accuracy: { type: Number, default: null },
+          heading: { type: Number, default: null },
+          speed: { type: Number, default: null },
+          updatedAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    destination: {
+      type: new Schema(
+        {
+          lat: { type: Number, required: true },
+          lng: { type: Number, required: true },
+          source: { type: String, enum: ['JOB', 'CUSTOMER'], default: 'JOB' },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    distanceKm: { type: Number, default: null },
+    etaMinutes: { type: Number, default: null },
+    arrivingSoonNotified: { type: Boolean, default: false },
+  },
+  { _id: false },
+);
+
 const bookingSchema = new Schema<IBooking, BookingModel>(
   {
     bookingNumber: {
@@ -241,6 +283,10 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
       type: String,
       default: '',
       trim: true,
+    },
+    tracking: {
+      type: trackingSchema,
+      default: () => ({ status: 'IDLE' }),
     },
   },
   {

@@ -31,6 +31,16 @@ import { handleBookingPayment } from '../../../handlers/handleBookingPayment';
 import { Review } from '../review/review.model';
 import { recalculateArtisanRating } from '../review/review.service';
 import { WalletServices } from '../wallet/wallet.service';
+import { stripContactDetails } from '../../../shared/contactPrivacy';
+import { TrackingServices } from './booking.tracking';
+
+/** Live GPS points are only served by the /tracking endpoint. */
+const hideTrackingPoint = (booking: any) => {
+  if (booking?.tracking) {
+    delete booking.tracking.lastLocation;
+    delete booking.tracking.arrivingSoonNotified;
+  }
+};
 
 /**
  * 1. CREATE STRIPE CHECKOUT SESSION (CUSTOMER)
@@ -156,8 +166,8 @@ const verifyBookingPayment = async (sessionId: string, userId: string) => {
   }
 
   return Booking.findById(bookingId).populate([
-    { path: 'customer', select: 'name email phone' },
-    { path: 'artisan', select: 'name email phone' },
+    { path: 'customer', select: 'name image' },
+    { path: 'artisan', select: 'name image' },
     { path: 'job', select: 'title location budget status' },
   ]);
 };
@@ -195,6 +205,9 @@ const startWork = async (bookingId: string, artisanId: string) => {
   booking.status = BOOKING_STATUSES.IN_PROGRESS;
   booking.startDate = new Date();
   await booking.save();
+
+  // The professional is on site now: close any live-location trip.
+  await TrackingServices.closeTripOnWorkStart(bookingId);
 
   // Notify Customer
   await NotificationServices.createNotification({
@@ -845,11 +858,11 @@ const getMyBookings = async (
       },
       {
         path: 'customer',
-        select: 'name email phone image location',
+        select: 'name image location',
       },
       {
         path: 'artisan',
-        select: 'name email phone image location verified',
+        select: 'name image location verified',
       },
       {
         path: 'quotation',
@@ -872,6 +885,7 @@ const getMyBookings = async (
     qb.modelQuery.lean().exec(),
     qb.getPaginationInfo(),
   ]);
+  bookings.forEach(hideTrackingPoint);
 
   return { bookings, pagination };
 };
@@ -919,6 +933,7 @@ const getAllBookingsAdmin = async (query: Record<string, any>) => {
     qb.modelQuery.lean().exec(),
     qb.getPaginationInfo(),
   ]);
+  bookings.forEach(hideTrackingPoint);
 
   return { bookings, pagination };
 };
@@ -979,6 +994,10 @@ const getSingleBooking = async (
       'You are not authorized to view this booking',
     );
   }
+
+  // Contact privacy: participants talk through Nutsumo chat, never by phone/email.
+  if (!isAdmin) stripContactDetails(booking, ['customer', 'artisan']);
+  hideTrackingPoint(booking);
 
   return booking;
 };

@@ -5,6 +5,7 @@ import config from '../../../config';
 import { USER_ROLES } from '../../../enums/user';
 import ApiError from '../../../errors/ApiError';
 import { IUser, UserModal } from './user.interface';
+import { generateUniqueReferralCode } from '../referral/referral.utils';
 
 const userSchema = new Schema<IUser, UserModal>(
   {
@@ -106,6 +107,23 @@ const userSchema = new Schema<IUser, UserModal>(
       trim: true,
     },
 
+    // Referral tracking: every user gets a shareable code; referredBy is set
+    // once, at signup, when they joined through someone else's link.
+    referralCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+    },
+    referredBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    referredAt: {
+      type: Date,
+      default: null,
+    },
+
     // Reference to separated ArtisanProfile module
     artisanProfile: {
       type: Schema.Types.ObjectId,
@@ -156,6 +174,8 @@ userSchema.virtual('artisanProfileData', {
 // Performance indexes
 userSchema.index({ role: 1, status: 1 });
 userSchema.index({ createdAt: -1 });
+userSchema.index({ referralCode: 1 }, { unique: true, sparse: true });
+userSchema.index({ referredBy: 1, createdAt: -1 });
 
 //exist user check
 userSchema.statics.isExistUserById = async (id: string) => {
@@ -183,6 +203,9 @@ userSchema.pre('save', async function (this: any, next) {
     const isExist = await User.findOne({ email: this.email });
     if (isExist) {
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Email already exist!');
+    }
+    if (!this.referralCode) {
+      this.referralCode = await generateUniqueReferralCode();
     }
   }
 

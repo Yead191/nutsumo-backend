@@ -44,7 +44,7 @@ const getSinglePortfolioItem = async (
 ): Promise<IPortfolio | null> => {
   const result = await Portfolio.findById(id)
     .populate('category', 'name slug image ')
-    .populate('artisan', 'name email image ');
+    .populate('artisan', 'name image');
 
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Portfolio item not found');

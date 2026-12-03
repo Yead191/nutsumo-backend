@@ -25,6 +25,7 @@ import { AuthHelper } from './auth.helper';
 import { USER_ROLES } from '../../../enums/user';
 import unlinkFile from '../../../shared/unlinkFile';
 import { NotificationServices } from '../notification/notification.service';
+import { ReferralServices } from '../referral/referral.service';
 
 const googleClient = new OAuth2Client(config.google?.client_id);
 
@@ -327,8 +328,7 @@ const changePasswordToDB = async (
 };
 
 const registerUserToDB = async (payload: IRegisterData, res: Response) => {
-  const { name, email, password, company, interest, role, phone, trade } =
-    payload;
+  const { name, email, password, role, phone, trade, referralCode } = payload;
   const isExist = await User.findOne({ email: payload.email });
   if (isExist) {
     if (isExist.status === 'blocked')
@@ -355,9 +355,17 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     status: isArtisan ? 'pending' : 'active',
     identityStatus: isArtisan ? 'not_submitted' : undefined,
   };
+  const referrerId = await ReferralServices.resolveReferrer(referralCode, email);
+  if (referrerId) {
+    data.referredBy = referrerId;
+    data.referredAt = new Date();
+  }
   const createUser = await User.create(data);
   if (!createUser) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create user');
+  }
+  if (referrerId) {
+    ReferralServices.notifyReferrer(referrerId, createUser);
   }
   NotificationServices.sendNotificationToAdmins({
     title: isArtisan ? 'New Artisan Registration' : 'New User Registration',
@@ -460,7 +468,7 @@ const registerVendorToDB = async (payload: any, res: Response) => {
   }
 };
 
-const loginWithGoogleToDB = async (idToken: string) => {
+const loginWithGoogleToDB = async (idToken: string, referralCode?: string) => {
   if (!idToken) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Google ID token is required!');
   }
@@ -521,7 +529,12 @@ const loginWithGoogleToDB = async (idToken: string) => {
     }
   } else {
     // 3. New User Registration via Google
+    const referrerId = await ReferralServices.resolveReferrer(
+      referralCode,
+      normalizedEmail,
+    );
     isExistUser = await User.create({
+      ...(referrerId ? { referredBy: referrerId, referredAt: new Date() } : {}),
       name: name || 'Google User',
       email: normalizedEmail,
       image: picture || 'https://i.ibb.co/z5YHLV9/profile.png',
@@ -537,6 +550,10 @@ const loginWithGoogleToDB = async (idToken: string) => {
         StatusCodes.BAD_REQUEST,
         'Failed to create user with Google',
       );
+    }
+
+    if (referrerId) {
+      ReferralServices.notifyReferrer(referrerId, isExistUser);
     }
 
     // Notify admins

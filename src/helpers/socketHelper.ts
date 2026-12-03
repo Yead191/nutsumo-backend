@@ -6,6 +6,11 @@ import { logger } from '../shared/logger';
 import { jwtHelper } from './jwtHelper';
 import { Conversation } from '../app/modules/chat/chat.model';
 import { CHAT_EVENTS, userRoom } from '../app/modules/chat/chat.constants';
+import {
+  TRACKING_EVENTS,
+  TrackingServices,
+} from '../app/modules/booking/booking.tracking';
+import { trackingPointSchema } from '../app/modules/booking/booking.tracking.controller';
 
 /**
  * Reads the JWT from the handshake (auth.token or Authorization header).
@@ -59,6 +64,36 @@ const socket = (io: Server) => {
           }
         } catch {
           // Ignore malformed ids.
+        }
+      },
+    );
+
+    // Live location: the professional streams GPS points for a booking trip.
+    // The service checks they are the booking's professional and the trip is
+    // active; the result is pushed to both participants as tracking:update.
+    socket.on(
+      TRACKING_EVENTS.LOCATION,
+      async (
+        payload: { bookingId?: string } & Record<string, unknown>,
+        ack?: (response: { ok: boolean; data?: unknown; message?: string }) => void,
+      ) => {
+        const reply = typeof ack === 'function' ? ack : () => undefined;
+        if (!userId || !payload?.bookingId) {
+          return reply({ ok: false, message: 'Not authorized' });
+        }
+        const point = trackingPointSchema.safeParse(payload);
+        if (!point.success) {
+          return reply({ ok: false, message: 'Invalid location' });
+        }
+        try {
+          const data = await TrackingServices.updateLocation(
+            String(payload.bookingId),
+            userId,
+            point.data,
+          );
+          reply({ ok: true, data });
+        } catch (error: any) {
+          reply({ ok: false, message: error?.message || 'Location update failed' });
         }
       },
     );
