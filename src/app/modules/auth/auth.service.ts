@@ -328,7 +328,7 @@ const changePasswordToDB = async (
 };
 
 const registerUserToDB = async (payload: IRegisterData, res: Response) => {
-  const { name, email, password, role, phone, trade, referralCode } = payload;
+  const { name, email, password, role, phone, trade, referralCode, deviceId, signupIp } = payload;
   const isExist = await User.findOne({ email: payload.email });
   if (isExist) {
     if (isExist.status === 'blocked')
@@ -355,7 +355,9 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     status: isArtisan ? 'pending' : 'active',
     identityStatus: isArtisan ? 'not_submitted' : undefined,
   };
-  const referrerId = await ReferralServices.resolveReferrer(referralCode, email);
+  data.signupIp = signupIp || '';
+  data.deviceIds = deviceId ? [deviceId] : [];
+  const referrerId = await ReferralServices.resolveReferrer(referralCode, { email, phone });
   if (referrerId) {
     data.referredBy = referrerId;
     data.referredAt = new Date();
@@ -365,7 +367,7 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create user');
   }
   if (referrerId) {
-    ReferralServices.notifyReferrer(referrerId, createUser);
+    void ReferralServices.onReferredSignup(referrerId, createUser, { deviceId, ip: signupIp });
   }
   NotificationServices.sendNotificationToAdmins({
     title: isArtisan ? 'New Artisan Registration' : 'New User Registration',
@@ -468,7 +470,11 @@ const registerVendorToDB = async (payload: any, res: Response) => {
   }
 };
 
-const loginWithGoogleToDB = async (idToken: string, referralCode?: string) => {
+const loginWithGoogleToDB = async (
+  idToken: string,
+  referralCode?: string,
+  meta: { deviceId?: string; signupIp?: string } = {},
+) => {
   if (!idToken) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Google ID token is required!');
   }
@@ -529,11 +535,12 @@ const loginWithGoogleToDB = async (idToken: string, referralCode?: string) => {
     }
   } else {
     // 3. New User Registration via Google
-    const referrerId = await ReferralServices.resolveReferrer(
-      referralCode,
-      normalizedEmail,
-    );
+    const referrerId = await ReferralServices.resolveReferrer(referralCode, {
+      email: normalizedEmail,
+    });
     isExistUser = await User.create({
+      signupIp: meta.signupIp || '',
+      deviceIds: meta.deviceId ? [meta.deviceId] : [],
       ...(referrerId ? { referredBy: referrerId, referredAt: new Date() } : {}),
       name: name || 'Google User',
       email: normalizedEmail,
@@ -553,7 +560,10 @@ const loginWithGoogleToDB = async (idToken: string, referralCode?: string) => {
     }
 
     if (referrerId) {
-      ReferralServices.notifyReferrer(referrerId, isExistUser);
+      void ReferralServices.onReferredSignup(referrerId, isExistUser, {
+        deviceId: meta.deviceId,
+        ip: meta.signupIp,
+      });
     }
 
     // Notify admins
@@ -575,6 +585,8 @@ const loginWithGoogleToDB = async (idToken: string, referralCode?: string) => {
       console.error('Failed to send welcome email to Google user:', emailErr);
     }
   }
+
+  void ReferralServices.recordDevice({ userId: String(isExistUser._id), deviceId: meta.deviceId });
 
   // 5. Generate JWT Token
   const createToken = jwtHelper.createToken(

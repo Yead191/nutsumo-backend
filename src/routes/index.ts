@@ -31,6 +31,8 @@ import { JobAlertRoutes } from '../app/modules/jobAlert/jobAlert.route';
 import { WalletRoutes } from '../app/modules/wallet/wallet.route';
 import { ChatRoutes } from '../app/modules/chat/chat.route';
 import { ReferralRoutes } from '../app/modules/referral/referral.route';
+import { SettingsRoutes } from '../app/modules/settings/settings.route';
+import { CallRoutes } from '../app/modules/call/call.route';
 import { AssistantRoutes } from '../app/modules/assistant/assistant.route';
 const router = express.Router();
 
@@ -235,6 +237,14 @@ const apiRoutes = [
   {
     path: '/referral',
     route: ReferralRoutes,
+  },
+  {
+    path: '/settings',
+    route: SettingsRoutes,
+  },
+  {
+    path: '/call',
+    route: CallRoutes,
   },
 ];
 

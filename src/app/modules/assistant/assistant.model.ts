@@ -10,6 +10,17 @@ export const SUPPORT_TICKET_CATEGORIES = [
 ] as const;
 export type SupportTicketCategory = (typeof SUPPORT_TICKET_CATEGORIES)[number];
 
+export const SUPPORT_TICKET_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const;
+export const SUPPORT_TICKET_PRIORITIES = ['LOW', 'NORMAL', 'HIGH', 'URGENT'] as const;
+
+export interface ISupportTicketNote {
+  author?: Types.ObjectId | null;
+  message: string;
+  /** Internal notes stay on the desk; replies are emailed to the requester. */
+  internal: boolean;
+  createdAt: Date;
+}
+
 export interface ISupportTicket {
   reference: string;
   user?: Types.ObjectId | null;
@@ -19,8 +30,12 @@ export interface ISupportTicket {
   subject: string;
   description: string;
   booking?: Types.ObjectId | null;
-  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
-  source: 'ASSISTANT';
+  status: (typeof SUPPORT_TICKET_STATUSES)[number];
+  priority: (typeof SUPPORT_TICKET_PRIORITIES)[number];
+  assignedTo?: Types.ObjectId | null;
+  notes: ISupportTicketNote[];
+  resolvedAt?: Date | null;
+  source: 'ASSISTANT' | 'WEBSITE';
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,11 +52,28 @@ const supportTicketSchema = new Schema<ISupportTicket>(
     booking: { type: Schema.Types.ObjectId, ref: 'Booking', default: null },
     status: {
       type: String,
-      enum: ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'],
+      enum: SUPPORT_TICKET_STATUSES,
       default: 'OPEN',
       index: true,
     },
-    source: { type: String, enum: ['ASSISTANT'], default: 'ASSISTANT' },
+    priority: { type: String, enum: SUPPORT_TICKET_PRIORITIES, default: 'NORMAL', index: true },
+    assignedTo: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    notes: {
+      type: [
+        new Schema(
+          {
+            author: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+            message: { type: String, required: true, trim: true, maxlength: 5000 },
+            internal: { type: Boolean, default: true },
+            createdAt: { type: Date, default: Date.now },
+          },
+          { _id: true },
+        ),
+      ],
+      default: [],
+    },
+    resolvedAt: { type: Date, default: null },
+    source: { type: String, enum: ['ASSISTANT', 'WEBSITE'], default: 'ASSISTANT' },
   },
   { timestamps: true },
 );

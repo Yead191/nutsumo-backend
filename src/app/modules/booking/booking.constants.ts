@@ -23,19 +23,41 @@ export const BOOKING_PAYOUT_STATUSES = {
   REJECTED: 'REJECTED',
 } as const;
 
-// Statutory levies 20% plus Nutsumo platform fee 2.5% = 22.5% total.
-export const TAX_RATES = {
+/**
+ * Fallback rates only. The live rates are configured by admins in
+ * PlatformSettings (see settings.service getFeeRates) and snapshotted onto
+ * each booking when it is created, so later rate changes never alter a
+ * booking that already exists.
+ */
+export const DEFAULT_FEE_RATES = {
   VAT: 15,
   NHIL: 2.5,
   GET_FUND_LEVY: 2.5,
   PLATFORM: 2.5,
 } as const;
 
-export const STATUTORY_DEDUCTION_PERCENTAGE =
-  TAX_RATES.VAT + TAX_RATES.NHIL + TAX_RATES.GET_FUND_LEVY;
-export const PLATFORM_FEE_PERCENTAGE = TAX_RATES.PLATFORM;
+/** @deprecated Use DEFAULT_FEE_RATES (fallback) or SettingsServices.getFeeRates(). */
+export const TAX_RATES = DEFAULT_FEE_RATES;
+
 export const DEFAULT_PLATFORM_COMMISSION_PERCENTAGE =
-  STATUTORY_DEDUCTION_PERCENTAGE + PLATFORM_FEE_PERCENTAGE;
+  DEFAULT_FEE_RATES.VAT +
+  DEFAULT_FEE_RATES.NHIL +
+  DEFAULT_FEE_RATES.GET_FUND_LEVY +
+  DEFAULT_FEE_RATES.PLATFORM;
+
+export interface IFeeRates {
+  vatRate: number;
+  nhilRate: number;
+  getFundRate: number;
+  platformFeeRate: number;
+}
+
+export const DEFAULT_FEE_RATE_SET: IFeeRates = {
+  vatRate: DEFAULT_FEE_RATES.VAT,
+  nhilRate: DEFAULT_FEE_RATES.NHIL,
+  getFundRate: DEFAULT_FEE_RATES.GET_FUND_LEVY,
+  platformFeeRate: DEFAULT_FEE_RATES.PLATFORM,
+};
 
 export interface IPlatformFeeBreakdown {
   vatRate: number;
@@ -44,40 +66,55 @@ export interface IPlatformFeeBreakdown {
   nhilAmount: number;
   getFundLevyRate: number;
   getFundLevyAmount: number;
+  /** Taxes only (VAT + NHIL + GETFund), kept apart from the platform fee. */
+  statutoryLevyRate: number;
+  statutoryLevyAmount: number;
   platformServiceFeeRate: number;
   platformServiceFeeAmount: number;
+  /** Everything withheld: taxes + platform fee. */
   platformCommissionRate: number;
   platformFee: number;
   artisanPayoutAmount: number;
 }
 
-export const calculatePlatformFees = (amount: number): IPlatformFeeBreakdown => {
+const money = (value: number) => Number((Number(value) || 0).toFixed(2));
+
+/**
+ * Splits a job amount into statutory levies, the Nutsumo platform fee and the
+ * professional's net payout. Taxes and the platform fee are calculated
+ * separately, each on the job amount.
+ */
+export const calculatePlatformFees = (
+  amount: number,
+  rates: IFeeRates = DEFAULT_FEE_RATE_SET,
+): IPlatformFeeBreakdown => {
   const safeAmount = Number(amount) || 0;
-  const vatAmount = Number(((safeAmount * TAX_RATES.VAT) / 100).toFixed(2));
-  const nhilAmount = Number(((safeAmount * TAX_RATES.NHIL) / 100).toFixed(2));
-  const getFundLevyAmount = Number(
-    ((safeAmount * TAX_RATES.GET_FUND_LEVY) / 100).toFixed(2),
+  const vatAmount = money((safeAmount * rates.vatRate) / 100);
+  const nhilAmount = money((safeAmount * rates.nhilRate) / 100);
+  const getFundLevyAmount = money((safeAmount * rates.getFundRate) / 100);
+  const statutoryLevyAmount = money(vatAmount + nhilAmount + getFundLevyAmount);
+  const platformServiceFeeAmount = money(
+    (safeAmount * rates.platformFeeRate) / 100,
   );
-  const platformServiceFeeAmount = Number(
-    ((safeAmount * TAX_RATES.PLATFORM) / 100).toFixed(2),
+  const platformFee = money(statutoryLevyAmount + platformServiceFeeAmount);
+  const statutoryLevyRate = money(
+    rates.vatRate + rates.nhilRate + rates.getFundRate,
   );
-  const platformFee = Number(
-    (vatAmount + nhilAmount + getFundLevyAmount + platformServiceFeeAmount).toFixed(2),
-  );
-  const artisanPayoutAmount = Number((safeAmount - platformFee).toFixed(2));
 
   return {
-    vatRate: TAX_RATES.VAT,
+    vatRate: rates.vatRate,
     vatAmount,
-    nhilRate: TAX_RATES.NHIL,
+    nhilRate: rates.nhilRate,
     nhilAmount,
-    getFundLevyRate: TAX_RATES.GET_FUND_LEVY,
+    getFundLevyRate: rates.getFundRate,
     getFundLevyAmount,
-    platformServiceFeeRate: TAX_RATES.PLATFORM,
+    statutoryLevyRate,
+    statutoryLevyAmount,
+    platformServiceFeeRate: rates.platformFeeRate,
     platformServiceFeeAmount,
-    platformCommissionRate: DEFAULT_PLATFORM_COMMISSION_PERCENTAGE,
+    platformCommissionRate: money(statutoryLevyRate + rates.platformFeeRate),
     platformFee,
-    artisanPayoutAmount,
+    artisanPayoutAmount: money(safeAmount - platformFee),
   };
 };
 

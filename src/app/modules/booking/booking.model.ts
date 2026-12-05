@@ -124,6 +124,31 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
       default: 0,
       min: 0,
     },
+    statutoryLevyRate: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+    statutoryLevyAmount: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    amountPayable: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+    referralReward: {
+      type: Schema.Types.ObjectId,
+      ref: 'ReferralReward',
+      default: null,
+    },
     platformServiceFeeRate: {
       type: Number,
       default: TAX_RATES.PLATFORM,
@@ -221,6 +246,35 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
     },
     disputedAt: {
       type: Date,
+      default: null,
+    },
+    disputeStatus: {
+      type: String,
+      enum: ['NONE', 'OPEN', 'RESOLVED'],
+      default: 'NONE',
+      index: true,
+    },
+    statusBeforeDispute: {
+      type: String,
+      enum: [...Object.values(BOOKING_STATUSES), null],
+      default: null,
+    },
+    disputeResolution: {
+      type: new Schema(
+        {
+          decision: {
+            type: String,
+            enum: ['RELEASE_TO_ARTISAN', 'REFUND_CUSTOMER', 'RESUME_WORK'],
+            required: true,
+          },
+          notes: { type: String, default: '', trim: true },
+          refundAmount: { type: Number, default: 0, min: 0 },
+          refundReference: { type: String, default: '' },
+          resolvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+          resolvedAt: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
       default: null,
     },
     customerConfirmedAt: {

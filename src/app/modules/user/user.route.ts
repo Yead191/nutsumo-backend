@@ -25,6 +25,20 @@ router
     },
   );
 
+// Mobile push notifications (incoming calls, alerts).
+router
+  .route('/push-token')
+  .post(auth(), validateRequest(UserValidation.pushTokenZodSchema), UserController.registerPushToken)
+  .delete(auth(), validateRequest(UserValidation.pushTokenZodSchema), UserController.removePushToken);
+
+// One account, both sides: switch between customer and professional.
+router.post(
+  '/switch-role',
+  auth(USER_ROLES.USER, USER_ROLES.ARTISAN),
+  validateRequest(UserValidation.switchRoleZodSchema),
+  UserController.switchRole,
+);
+
 router
   .route('/')
   .post(

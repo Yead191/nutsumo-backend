@@ -34,10 +34,14 @@ export interface IUser {
   identityStatus?: 'not_submitted' | 'pending' | 'verified' | 'needs_update';
   identityRejectionReason?: string;
 
-  // Referral tracking (no rewards; who invited whom)
+  // Referral tracking: who invited whom (rewards live in the referral module)
   referralCode?: string;
   referredBy?: Types.ObjectId | null;
   referredAt?: Date | null;
+  /** Fraud checks for referrals: where the account signed up / signs in from. */
+  signupIp?: string;
+  deviceIds?: string[];
+  pushTokens?: { token: string; platform: 'ios' | 'android'; updatedAt: Date }[];
 
   // Reference to separated ArtisanProfile module
   artisanProfile?: Types.ObjectId | IArtisanProfile;

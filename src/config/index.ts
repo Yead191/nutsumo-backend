@@ -55,6 +55,19 @@ export default {
   google: {
     client_id: process.env.GOOGLE_CLIENT_ID,
   },
+  // WebRTC calls. TURN_URLS e.g. "turn:turn.example.com:3478,turns:turn.example.com:5349"
+  turn: {
+    stunUrls: (process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302').split(',').map(s => s.trim()).filter(Boolean),
+    urls: (process.env.TURN_URLS || '').split(',').map(s => s.trim()).filter(Boolean),
+    secret: process.env.TURN_SECRET || '',
+    username: process.env.TURN_USERNAME || '',
+    credential: process.env.TURN_CREDENTIAL || '',
+    ttlSeconds: Number(process.env.TURN_TTL_SECONDS) || 6 * 60 * 60,
+  },
+  // Mobile push (Expo push service). Only needed with "enhanced push security".
+  expo: {
+    accessToken: process.env.EXPO_ACCESS_TOKEN || '',
+  },
   support: {
     order: process.env.ORDER_SUPPORT_EMAIL,
     admin: process.env.ADMIN_SUPPORT,

@@ -1,26 +1,32 @@
 import { z } from 'zod';
 
+const score = z.coerce.number().min(1, 'Scores are 1 to 5').max(5, 'Scores are 1 to 5');
+const criteriaShape = {
+  qualityRating: score.optional(),
+  communicationRating: score.optional(),
+  timelinessRating: score.optional(),
+  professionalismRating: score.optional(),
+  valueRating: score.optional(),
+};
+const hasAllCriteria = (b: Record<string, unknown>) =>
+  Object.keys(criteriaShape).every(k => typeof b[k] === 'number');
+
 const createReviewValidationSchema = z.object({
-  body: z.object({
-    booking: z.string({
-      required_error: 'Booking ID is required',
+  body: z
+    .object({
+      booking: z.string({ required_error: 'Booking ID is required' }),
+      // Optional when all five criteria are scored: it is then their average.
+      rating: score.optional(),
+      comment: z
+        .string({ required_error: 'Review comment is required' })
+        .min(3, 'Comment must be at least 3 characters')
+        .max(2000, 'Comment cannot exceed 2000 characters'),
+      ...criteriaShape,
+    })
+    .refine(b => typeof b.rating === 'number' || hasAllCriteria(b), {
+      message: 'Score all five criteria (or give an overall rating)',
+      path: ['rating'],
     }),
-    rating: z
-      .number({
-        required_error: 'Rating is required',
-      })
-      .min(1, 'Rating must be at least 1')
-      .max(5, 'Rating cannot exceed 5'),
-    comment: z
-      .string({
-        required_error: 'Review comment is required',
-      })
-      .min(3, 'Comment must be at least 3 characters')
-      .max(2000, 'Comment cannot exceed 2000 characters'),
-    qualityRating: z.number().min(1).max(5).optional(),
-    communicationRating: z.number().min(1).max(5).optional(),
-    timelinessRating: z.number().min(1).max(5).optional(),
-  }),
 });
 
 const replyReviewValidationSchema = z.object({
@@ -36,13 +42,14 @@ const replyReviewValidationSchema = z.object({
 
 const updateReviewValidationSchema = z.object({
   body: z.object({
-    rating: z.number().min(1).max(5).optional(),
+    rating: score.optional(),
     comment: z.string().min(3).max(2000).optional(),
-    qualityRating: z.number().min(1).max(5).optional(),
-    communicationRating: z.number().min(1).max(5).optional(),
-    timelinessRating: z.number().min(1).max(5).optional(),
+    ...criteriaShape,
   }),
 });
+
+export const reviewCriteriaShape = criteriaShape;
+export const reviewHasAllCriteria = hasAllCriteria;
 
 export const ReviewValidation = {
   createReviewValidationSchema,

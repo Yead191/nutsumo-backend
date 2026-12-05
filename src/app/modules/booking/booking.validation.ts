@@ -44,6 +44,25 @@ const confirmCompletionValidationSchema = z.object({
       .max(5, 'Rating cannot exceed 5')
       .optional(),
     feedback: z.string().optional(),
+    // Five-criteria review (1-5 each); the overall rating is their average.
+    qualityRating: z.coerce.number().min(1).max(5).optional(),
+    communicationRating: z.coerce.number().min(1).max(5).optional(),
+    timelinessRating: z.coerce.number().min(1).max(5).optional(),
+    professionalismRating: z.coerce.number().min(1).max(5).optional(),
+    valueRating: z.coerce.number().min(1).max(5).optional(),
+  }),
+});
+
+const resolveDisputeValidationSchema = z.object({
+  body: z.object({
+    decision: z.enum(['RELEASE_TO_ARTISAN', 'REFUND_CUSTOMER', 'RESUME_WORK']),
+    notes: z
+      .string({ required_error: 'Explain the decision' })
+      .trim()
+      .min(5, 'Explain the decision (at least 5 characters)')
+      .max(2000),
+    refundMethod: z.enum(['STRIPE', 'MANUAL']).optional(),
+    refundReference: z.string().trim().max(200).optional(),
   }),
 });
 
@@ -67,6 +86,7 @@ export const BookingValidation = {
   requestRevisionValidationSchema,
   disputeBookingValidationSchema,
   confirmCompletionValidationSchema,
+  resolveDisputeValidationSchema,
   approvePayoutValidationSchema,
   releasePayoutValidationSchema,
 };

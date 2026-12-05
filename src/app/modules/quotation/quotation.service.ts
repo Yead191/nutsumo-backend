@@ -25,6 +25,7 @@ import { logger } from '../../../shared/logger';
 import stripe from '../../../config/stripe';
 import config from '../../../config';
 import { ArtisanReliability } from '../artisanReliability/artisanReliability.service';
+import { SettingsServices } from '../settings/settings.service';
 
 // Helper to generate human-readable unique booking number
 const generateBookingNumber = () => {
@@ -569,7 +570,11 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
 
     // 6. Create Booking record with Statutory Tax Breakdown (VAT, NHIL, GETFund) & Artisan Payout
     const bookingNumber = generateBookingNumber();
-    const fees = calculatePlatformFees(quotation.proposedAmount);
+    // Rates come from admin settings and are frozen onto the booking.
+    const fees = calculatePlatformFees(
+      quotation.proposedAmount,
+      await SettingsServices.getFeeRates(),
+    );
 
     let bookingDoc: any;
 
@@ -587,11 +592,15 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
       nhilAmount: fees.nhilAmount,
       getFundLevyRate: fees.getFundLevyRate,
       getFundLevyAmount: fees.getFundLevyAmount,
+      statutoryLevyRate: fees.statutoryLevyRate,
+      statutoryLevyAmount: fees.statutoryLevyAmount,
       platformServiceFeeRate: fees.platformServiceFeeRate,
       platformServiceFeeAmount: fees.platformServiceFeeAmount,
       platformCommissionRate: fees.platformCommissionRate,
       platformFee: fees.platformFee,
       artisanPayoutAmount: fees.artisanPayoutAmount,
+      discountAmount: 0,
+      amountPayable: quotation.proposedAmount,
       status: BOOKING_STATUSES.AWAITING_PAYMENT,
       paymentStatus: BOOKING_PAYMENT_STATUSES.UNPAID,
     };
@@ -617,6 +626,10 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
       );
     }
 
+    // Referral rewards are paid from the platform fee after the payout is
+    // released, so the customer always pays the full quoted amount.
+    const amountPayable = quotation.proposedAmount;
+
     // 7. Generate Stripe Checkout Session for Immediate Escrow Payment
     let checkoutUrl: string | null = null;
     try {
@@ -625,15 +638,20 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
         User.findById(quotation.artisan).select('name email phone'),
       ]);
 
+      const checkoutCurrency = await SettingsServices.getCheckoutCurrency();
       const line_items = [
         {
           price_data: {
-            currency: 'usd',
+            currency: checkoutCurrency,
             product_data: {
               name: `Booking #${bookingNumber} - ${job.title}`,
-              description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${job.title}"`,
+              description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${job.title}"${
+                amountPayable < quotation.proposedAmount
+                  ? ` (referral discount ${(quotation.proposedAmount - amountPayable).toFixed(2)} applied)`
+                  : ''
+              }`,
             },
-            unit_amount: Math.round(quotation.proposedAmount * 100),
+            unit_amount: Math.round(amountPayable * 100),
           },
           quantity: 1,
         },

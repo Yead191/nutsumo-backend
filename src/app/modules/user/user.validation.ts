@@ -92,7 +92,22 @@ const changeStatusZodSchema = z.object({
     .optional(),
 });
 
+const switchRoleZodSchema = z.object({
+  body: z.object({
+    role: z.enum(['USER', 'ARTISAN']),
+  }),
+});
+
+const pushTokenZodSchema = z.object({
+  body: z.object({
+    token: z.string().min(10).max(300),
+    platform: z.enum(['ios', 'android']).optional(),
+  }),
+});
+
 export const UserValidation = {
+  pushTokenZodSchema,
+  switchRoleZodSchema,
   createUserZodSchema,
   updateUserZodSchema,
   updateProfileVisibilityZodSchema,

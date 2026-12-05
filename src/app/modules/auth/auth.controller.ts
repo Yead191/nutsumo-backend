@@ -4,6 +4,11 @@ import catchAsync from '../../../shared/catchAsync';
 import sendResponse from '../../../shared/sendResponse';
 import { AuthService } from './auth.service';
 import { getSingleFilePath } from '../../../shared/getFilePath';
+import { ReferralServices } from '../referral/referral.service';
+
+/** Install / browser id sent by the apps (body or header), for referral fraud checks. */
+const deviceIdOf = (req: Request) =>
+  String(req.body?.deviceId || req.get('x-device-id') || '').trim().slice(0, 100);
 
 const verifyEmail = catchAsync(async (req: Request, res: Response) => {
   const { ...verifyData } = req.body;
@@ -20,6 +25,9 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
 const loginUser = catchAsync(async (req: Request, res: Response) => {
   const { ...loginData } = req.body;
   const result = await AuthService.loginUserFromDB(loginData, res);
+  if (result && (result as any).createToken) {
+    void ReferralServices.recordDevice({ email: loginData.email, deviceId: deviceIdOf(req) });
+  }
 
   sendResponse(res, {
     success: true,
@@ -69,6 +77,8 @@ const changePassword = catchAsync(async (req: Request, res: Response) => {
 
 const registerUser = catchAsync(async (req: Request, res: Response) => {
   const { ...userData } = req.body;
+  userData.deviceId = deviceIdOf(req);
+  userData.signupIp = req.ip || '';
   const result = await AuthService.registerUserToDB(userData, res);
   sendResponse(res, {
     success: true,
@@ -100,7 +110,10 @@ const registerVendor = catchAsync(async (req: Request, res: Response, next: Next
 
 const loginWithGoogle = catchAsync(async (req: Request, res: Response) => {
   const { idToken, referralCode } = req.body;
-  const result = await AuthService.loginWithGoogleToDB(idToken, referralCode);
+  const result = await AuthService.loginWithGoogleToDB(idToken, referralCode, {
+    deviceId: deviceIdOf(req),
+    signupIp: req.ip || '',
+  });
 
   sendResponse(res, {
     success: true,

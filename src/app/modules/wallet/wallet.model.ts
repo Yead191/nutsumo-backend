@@ -53,7 +53,7 @@ const walletLedgerSchema = new Schema<IWalletLedger, WalletLedgerModel>(
     },
     entryType: {
       type: String,
-      enum: ['CREDIT_RELEASE', 'DEBIT_WITHDRAW', 'CREDIT_REVERSAL'],
+      enum: ['CREDIT_RELEASE', 'DEBIT_WITHDRAW', 'CREDIT_REVERSAL', 'CREDIT_REFERRAL'],
       required: true,
     },
     amount: { type: Number, required: true, min: 0 },
@@ -75,6 +75,9 @@ const withdrawalSchema = new Schema<IWithdrawal, WithdrawalModel>(
       index: true,
     },
     amount: { type: Number, required: true, min: 0 },
+    // Withdrawal fee (admin setting) and what was actually transferred.
+    fee: { type: Number, default: 0, min: 0 },
+    netAmount: { type: Number, min: 0 },
     status: {
       type: String,
       enum: ['REQUESTED', 'PROCESSING', 'PAID', 'FAILED'],

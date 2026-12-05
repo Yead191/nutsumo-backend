@@ -220,6 +220,32 @@ const getAllBookingsAdmin = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// 11. Resolve Dispute (Admin)
+const resolveDispute = catchAsync(async (req: Request, res: Response) => {
+  const result = await BookingServices.resolveDispute(
+    req.params.id,
+    req.user.id,
+    req.body,
+  );
+  return sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Dispute resolved',
+    data: result,
+  });
+});
+
+// 12. Financial Overview (Admin)
+const getFinancialOverview = catchAsync(async (req: Request, res: Response) => {
+  const result = await BookingServices.getFinancialOverview(req.query as any);
+  return sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Financial overview retrieved successfully',
+    data: result,
+  });
+});
+
 // 10. Get Single Booking
 const getSingleBooking = catchAsync(async (req: Request, res: Response) => {
   const bookingId = req.params.id;
@@ -255,4 +281,6 @@ export const BookingController = {
   getMyBookings,
   getAllBookingsAdmin,
   getSingleBooking,
+  resolveDispute,
+  getFinancialOverview,
 };

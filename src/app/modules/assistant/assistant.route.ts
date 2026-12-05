@@ -6,6 +6,8 @@ import { jwtHelper } from '../../../helpers/jwtHelper';
 import validateRequest from '../../middlewares/validateRequest';
 import { AssistantController } from './assistant.controller';
 import { AssistantValidations } from './assistant.validation';
+import auth from '../../middlewares/auth';
+import { USER_ROLES } from '../../../enums/user';
 
 const router = express.Router();
 
@@ -38,5 +40,20 @@ router.post(
   validateRequest(AssistantValidations.chatValidationSchema),
   AssistantController.chat,
 );
+
+// Admin: support & dispute desk for tickets opened through the assistant.
+router.get(
+  '/tickets',
+  auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+  AssistantController.listTickets,
+);
+router
+  .route('/tickets/:id')
+  .get(auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN), AssistantController.getTicket)
+  .patch(
+    auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),
+    validateRequest(AssistantValidations.updateTicketValidationSchema),
+    AssistantController.updateTicket,
+  );
 
 export const AssistantRoutes = router;

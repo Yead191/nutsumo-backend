@@ -99,7 +99,19 @@ const settleWithdrawal = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const getEarnings = catchAsync(async (req: Request, res: Response) => {
+  const result = await WalletServices.getEarnings(req.user.id, req.query as any);
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Earnings retrieved successfully',
+    pagination: result.pagination,
+    data: { totals: result.totals, bookings: result.bookings, withdrawals: result.withdrawals },
+  });
+});
+
 export const WalletController = {
+  getEarnings,
   getDashboard,
   getMine,
   saveDestination,

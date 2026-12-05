@@ -19,7 +19,9 @@ import { ArtisanService } from '../artisanService/artisanService.model';
 import { Portfolio } from '../portfolio/portfolio.model';
 import { Notification } from '../notification/notification.model';
 import { IPayoutDestination } from './wallet.interface';
+import { SettingsServices } from '../settings/settings.service';
 
+/** @deprecated Fallback only; the live minimum is an admin setting (settings.payouts). */
 export const MIN_WITHDRAWAL = 10;
 
 const roundMoney = (value: number) => Number(Number(value || 0).toFixed(2));
@@ -49,6 +51,7 @@ const sumPayout = (
   );
 
 const getMine = async (artisanId: string) => {
+  const payouts = await SettingsServices.getPayoutSettings();
   const [wallet, escrowRows, completedJobs, ledger, withdrawals, artisanUser] =
     await Promise.all([
       ensureWallet(artisanId),
@@ -74,7 +77,10 @@ const getMine = async (artisanId: string) => {
     lifetimeCredited: roundMoney(wallet.lifetimeCredited),
     lifetimeWithdrawn: roundMoney(wallet.lifetimeWithdrawn),
     currency: wallet.currency || 'GHS',
-    minimumWithdrawal: MIN_WITHDRAWAL,
+    minimumWithdrawal: payouts.minimumWithdrawal,
+    maximumWithdrawal: payouts.maximumWithdrawal,
+    withdrawalFeeFlat: payouts.withdrawalFeeFlat,
+    withdrawalFeeRate: payouts.withdrawalFeeRate,
     completedJobs,
     stripeConnected: isStripeConnected(artisanUser?.stripeAccountInfo),
     ledger,
@@ -165,6 +171,53 @@ const creditReleasedPayout = async (booking: {
   return { alreadyCredited: false, amount };
 };
 
+/**
+ * Credits a referral reward to a professional's balance. Idempotent per
+ * reward, so a retry never pays twice.
+ */
+const creditReferralReward = async (params: {
+  artisan: Types.ObjectId | string;
+  amount: number;
+  rewardId: string;
+  note?: string;
+}) => {
+  const amount = roundMoney(params.amount);
+  const idempotencyKey = `referral:${params.rewardId}`;
+  const existing = await WalletLedger.findOne({ idempotencyKey });
+  if (existing || amount <= 0) {
+    return { alreadyCredited: Boolean(existing), amount };
+  }
+
+  const wallet = await ArtisanWallet.findOneAndUpdate(
+    { user: params.artisan },
+    {
+      $inc: { available: amount, lifetimeCredited: amount },
+      $setOnInsert: { user: params.artisan, currency: 'GHS' },
+    },
+    { upsert: true, new: true },
+  );
+
+  try {
+    await WalletLedger.create({
+      artisan: params.artisan,
+      entryType: 'CREDIT_REFERRAL',
+      amount,
+      balanceAfter: roundMoney(wallet.available),
+      idempotencyKey,
+      note: params.note || 'Referral reward',
+    });
+  } catch (error) {
+    if (!isDuplicateKey(error)) throw error;
+    await ArtisanWallet.updateOne(
+      { user: params.artisan },
+      { $inc: { available: -amount, lifetimeCredited: -amount } },
+    );
+    return { alreadyCredited: true, amount };
+  }
+
+  return { alreadyCredited: false, amount };
+};
+
 const restoreWithdrawal = async (
   artisanId: Types.ObjectId | string,
   withdrawalId: string,
@@ -193,11 +246,27 @@ const restoreWithdrawal = async (
 
 const withdraw = async (artisanId: string, rawAmount: number) => {
   const amount = roundMoney(rawAmount);
-  if (amount < MIN_WITHDRAWAL) {
+  const [payouts, currency] = await Promise.all([
+    SettingsServices.getPayoutSettings(),
+    SettingsServices.getCheckoutCurrency(),
+  ]);
+  if (amount < payouts.minimumWithdrawal) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
-      `Minimum withdrawal is GH₵ ${MIN_WITHDRAWAL.toFixed(2)}.`,
+      `Minimum withdrawal is GH₵ ${payouts.minimumWithdrawal.toFixed(2)}.`,
     );
+  }
+  if (payouts.maximumWithdrawal > 0 && amount > payouts.maximumWithdrawal) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      `Maximum withdrawal is GH₵ ${payouts.maximumWithdrawal.toFixed(2)} at a time.`,
+    );
+  }
+  // Admin-set withdrawal fee, kept by the platform; the rest is transferred.
+  const fee = SettingsServices.withdrawalFeeFor(amount, payouts);
+  const netAmount = roundMoney(amount - fee);
+  if (netAmount <= 0) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'This amount does not cover the withdrawal fee.');
   }
 
   await ensureWallet(artisanId);
@@ -227,6 +296,8 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
   const withdrawal = await Withdrawal.create({
     artisan: artisanId,
     amount,
+    fee,
+    netAmount,
     status: 'PROCESSING',
     method: 'STRIPE',
   });
@@ -238,14 +309,14 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
     balanceAfter: roundMoney(debited.available),
     withdrawal: withdrawal._id,
     idempotencyKey: `withdraw:${withdrawal._id.toString()}`,
-    note: 'Withdrawal to Stripe',
+    note: fee > 0 ? `Withdrawal to Stripe (fee GH₵ ${fee.toFixed(2)})` : 'Withdrawal to Stripe',
   });
 
   try {
     const transfer = await stripe.transfers.create(
       {
-        amount: Math.round(amount * 100),
-        currency: 'usd',
+        amount: Math.round(netAmount * 100),
+        currency,
         destination: accountId,
         description: `Nutsumo withdrawal ${withdrawal._id.toString()}`,
         metadata: {
@@ -285,7 +356,10 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
   await NotificationServices.createNotification({
     receiver: new Types.ObjectId(artisanId),
     title: 'Withdrawal sent',
-    message: `GH₵ ${amount.toFixed(2)} was sent to your connected Stripe account.`,
+    message:
+      fee > 0
+        ? `GH₵ ${netAmount.toFixed(2)} was sent to your connected Stripe account (GH₵ ${fee.toFixed(2)} withdrawal fee).`
+        : `GH₵ ${amount.toFixed(2)} was sent to your connected Stripe account.`,
     refId: withdrawal._id,
     path: '/pro',
     seen: false,
@@ -700,10 +774,112 @@ const getDashboard = async (artisanId: string) => {
   };
 };
 
+/**
+ * Earnings statement for a professional: for every paid booking, the job
+ * amount, each deduction (VAT, NHIL, GETFund, platform fee), the net payout
+ * and where that payout is (escrow → approved → released to balance).
+ */
+const getEarnings = async (
+  artisanId: string,
+  query: { page?: string; limit?: string; payoutStatus?: string },
+) => {
+  const page = Math.max(1, Number(query.page) || 1);
+  const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
+  const artisan = new Types.ObjectId(artisanId);
+  const paidFilter: Record<string, unknown> = {
+    artisan,
+    paymentStatus: {
+      $in: [BOOKING_PAYMENT_STATUSES.ESCROW_HELD, BOOKING_PAYMENT_STATUSES.PAID],
+    },
+    status: { $ne: BOOKING_STATUSES.CANCELLED },
+  };
+  const listFilter = { ...paidFilter };
+  if (query.payoutStatus && Object.values(BOOKING_PAYOUT_STATUSES).includes(query.payoutStatus as any)) {
+    listFilter.payoutStatus = query.payoutStatus;
+  }
+
+  const [totalsRow, byPayout, rows, total, withdrawals] = await Promise.all([
+    Booking.aggregate([
+      { $match: paidFilter },
+      {
+        $group: {
+          _id: null,
+          bookings: { $sum: 1 },
+          gross: { $sum: '$totalAmount' },
+          vat: { $sum: { $ifNull: ['$vatAmount', 0] } },
+          nhil: { $sum: { $ifNull: ['$nhilAmount', 0] } },
+          getFund: { $sum: { $ifNull: ['$getFundLevyAmount', 0] } },
+          platformFee: { $sum: { $ifNull: ['$platformServiceFeeAmount', 0] } },
+          net: { $sum: { $ifNull: ['$artisanPayoutAmount', 0] } },
+        },
+      },
+    ]),
+    Booking.aggregate([
+      { $match: paidFilter },
+      {
+        $group: {
+          _id: { status: '$status', payoutStatus: '$payoutStatus' },
+          amount: { $sum: { $ifNull: ['$artisanPayoutAmount', 0] } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    Booking.find(listFilter)
+      .populate('job', 'title')
+      .sort({ paidAt: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select(
+        'bookingNumber job status payoutStatus paidAt completionDate payoutReleasedAt totalAmount vatRate vatAmount nhilRate nhilAmount getFundLevyRate getFundLevyAmount platformServiceFeeRate platformServiceFeeAmount platformFee artisanPayoutAmount',
+      )
+      .lean(),
+    Booking.countDocuments(listFilter),
+    Withdrawal.find({ artisan }).sort({ createdAt: -1 }).limit(20).lean(),
+  ]);
+
+  const t = totalsRow[0] || {};
+  const taxes = roundMoney((t.vat || 0) + (t.nhil || 0) + (t.getFund || 0));
+  const payoutStages = { inEscrow: 0, awaitingApproval: 0, approved: 0, released: 0 };
+  for (const g of byPayout) {
+    const { status, payoutStatus } = g._id;
+    if (payoutStatus === BOOKING_PAYOUT_STATUSES.RELEASED) payoutStages.released += g.amount;
+    else if (payoutStatus === BOOKING_PAYOUT_STATUSES.APPROVED) payoutStages.approved += g.amount;
+    else if (status === BOOKING_STATUSES.COMPLETED) payoutStages.awaitingApproval += g.amount;
+    else payoutStages.inEscrow += g.amount;
+  }
+
+  return {
+    totals: {
+      bookings: t.bookings || 0,
+      gross: roundMoney(t.gross),
+      deductions: {
+        vat: roundMoney(t.vat),
+        nhil: roundMoney(t.nhil),
+        getFund: roundMoney(t.getFund),
+        taxes,
+        platformFee: roundMoney(t.platformFee),
+        total: roundMoney(taxes + (t.platformFee || 0)),
+      },
+      net: roundMoney(t.net),
+      payouts: {
+        inEscrow: roundMoney(payoutStages.inEscrow),
+        awaitingApproval: roundMoney(payoutStages.awaitingApproval),
+        approved: roundMoney(payoutStages.approved),
+        released: roundMoney(payoutStages.released),
+      },
+    },
+    bookings: rows,
+    withdrawals,
+    pagination: { total, page, limit, totalPage: Math.ceil(total / limit) || 1 },
+  };
+};
+
 export const WalletServices = {
+  getEarnings,
   getMine,
   saveDestination,
   creditReleasedPayout,
+  creditReferralReward,
   withdraw,
   listWithdrawalsAdmin,
   settleWithdrawal,

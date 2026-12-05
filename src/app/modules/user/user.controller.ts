@@ -160,7 +160,33 @@ const deleteMultipleUsers = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const switchRole = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.switchRoleToDB(req.user.id, req.body.role);
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message:
+      result.role === 'ARTISAN'
+        ? 'Switched to your professional account'
+        : 'Switched to your customer account',
+    data: result,
+  });
+});
+
+const registerPushToken = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.registerPushTokenToDB(req.user.id, req.body.token, req.body.platform);
+  sendResponse(res, { success: true, statusCode: StatusCodes.OK, message: 'Push token saved', data: result });
+});
+
+const removePushToken = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.removePushTokenFromDB(req.user.id, req.body.token);
+  sendResponse(res, { success: true, statusCode: StatusCodes.OK, message: 'Push token removed', data: result });
+});
+
 export const UserController = {
+  registerPushToken,
+  removePushToken,
+  switchRole,
   createUser,
   getUserProfile,
   updateProfile,

@@ -11,6 +11,7 @@ import {
   TrackingServices,
 } from '../app/modules/booking/booking.tracking';
 import { trackingPointSchema } from '../app/modules/booking/booking.tracking.controller';
+import { registerCallHandlers } from '../app/modules/call/call.socket';
 
 /**
  * Reads the JWT from the handshake (auth.token or Authorization header).
@@ -97,6 +98,9 @@ const socket = (io: Server) => {
         }
       },
     );
+
+    // In-app calls (WebRTC signalling).
+    registerCallHandlers(io, socket, userId);
 
     //disconnect
     socket.on('disconnect', () => {

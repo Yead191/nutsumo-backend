@@ -12,6 +12,10 @@ router
   .get(auth(USER_ROLES.ARTISAN), WalletController.getDashboard);
 
 router
+  .route('/earnings')
+  .get(auth(USER_ROLES.ARTISAN), WalletController.getEarnings);
+
+router
   .route('/withdrawals')
   .get(
     auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN),

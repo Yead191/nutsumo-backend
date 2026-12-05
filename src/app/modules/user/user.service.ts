@@ -13,6 +13,10 @@ import { AuthHelper } from '../auth/auth.helper';
 import { Response } from 'express';
 import mongoose from 'mongoose';
 import QueryBuilder from '../../builder/QueryBuilder';
+import { Secret } from 'jsonwebtoken';
+import config from '../../../config';
+import { jwtHelper } from '../../../helpers/jwtHelper';
+import { Booking } from '../booking/booking.model';
 
 const createUserToDB = async (payload: Partial<IUser>, res: Response) => {
   const isExist = await User.findOne({ email: payload.email });
@@ -232,7 +236,7 @@ const getAllUsersFromDB = async (query: Record<string, any>) => {
       .populate('artisanProfile'),
     query,
   )
-    .search(['name', 'email'])
+    .search(['name', 'email', 'phone'])
     .filter()
     .sort()
     .fields()
@@ -514,7 +518,95 @@ const deleteMultipleUsersService = async (ids: string[]) => {
   };
 };
 
+/**
+ * One account, two sides: switch between customer (USER) and professional
+ * (ARTISAN). Bookings, chats, reviews, wallet and referrals all hang off the
+ * same user id, so nothing is lost when switching back and forth.
+ * Professionals still need identity verification before they can quote.
+ */
+const ACTIVE_BOOKING_STATUSES = [
+  'CONFIRMED',
+  'IN_PROGRESS',
+  'DELIVERED',
+  'REVISION_REQUESTED',
+  'DISPUTED',
+];
+
+const switchRoleToDB = async (userId: string, targetRole: USER_ROLES) => {
+  if (![USER_ROLES.USER, USER_ROLES.ARTISAN].includes(targetRole)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'You can switch between customer and professional only.');
+  }
+  const user = await User.findById(userId).select('name email role status identityStatus artisanProfile trade');
+  if (!user) {
+    throw new ApiError(StatusCodes.NOT_FOUND, "User doesn't exist!");
+  }
+  if (![USER_ROLES.USER, USER_ROLES.ARTISAN].includes(user.role)) {
+    throw new ApiError(StatusCodes.FORBIDDEN, 'Admin accounts cannot switch roles.');
+  }
+  if (user.status === 'blocked' || user.status === 'rejected') {
+    throw new ApiError(StatusCodes.FORBIDDEN, 'This account cannot switch roles. Please contact support.');
+  }
+
+  if (user.role !== targetRole) {
+    const update: Record<string, unknown> = { role: targetRole };
+    if (targetRole === USER_ROLES.ARTISAN && !user.artisanProfile) {
+      const existing = await ArtisanProfile.findOne({ user: user._id });
+      const profile =
+        existing ||
+        (await ArtisanProfile.create({
+          user: user._id,
+          businessName: user.name ? `${user.name} Services` : '',
+          trade: user.trade || '',
+          availabilityStatus: 'Available',
+        }));
+      update.artisanProfile = profile._id;
+    }
+    await User.updateOne({ _id: user._id }, { $set: update });
+  }
+
+  // Work still open on the side the user is leaving: the UI warns about it.
+  const leavingField = targetRole === USER_ROLES.ARTISAN ? 'customer' : 'artisan';
+  const openElsewhere = await Booking.countDocuments({
+    [leavingField]: user._id,
+    status: { $in: ACTIVE_BOOKING_STATUSES },
+  });
+
+  const accessToken = jwtHelper.createToken(
+    { id: user._id, role: targetRole, email: user.email, name: user.name },
+    config.jwt.jwt_secret as Secret,
+    config.jwt.jwt_expire_in as string,
+  );
+
+  return {
+    accessToken,
+    role: targetRole,
+    identityStatus: user.identityStatus || 'not_submitted',
+    needsVerification:
+      targetRole === USER_ROLES.ARTISAN && user.identityStatus !== 'verified',
+    activeBookingsInOtherRole: openElsewhere,
+  };
+};
+
+/** Remember a phone for push notifications (a token belongs to one account at a time). */
+const registerPushTokenToDB = async (userId: string, token: string, platform: 'ios' | 'android' = 'android') => {
+  await User.updateMany({ _id: { $ne: userId }, 'pushTokens.token': token }, { $pull: { pushTokens: { token } } });
+  await User.updateOne({ _id: userId }, { $pull: { pushTokens: { token } } });
+  await User.updateOne(
+    { _id: userId },
+    { $push: { pushTokens: { $each: [{ token, platform, updatedAt: new Date() }], $slice: -5 } } },
+  );
+  return { registered: true };
+};
+
+const removePushTokenFromDB = async (userId: string, token: string) => {
+  await User.updateOne({ _id: userId }, { $pull: { pushTokens: { token } } });
+  return { removed: true };
+};
+
 export const UserService = {
+  registerPushTokenToDB,
+  removePushTokenFromDB,
+  switchRoleToDB,
   createUserToDB,
   getUserProfileFromDB,
   updateProfileToDB,

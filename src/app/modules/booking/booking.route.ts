@@ -47,6 +47,23 @@ router
     BookingController.getAllBookingsAdmin,
   );
 
+// Admin: money in, taxes, platform earnings, payouts
+router
+  .route('/admin/financial-overview')
+  .get(
+    auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
+    BookingController.getFinancialOverview,
+  );
+
+// Admin: resolve a disputed booking
+router
+  .route('/:id/resolve-dispute')
+  .patch(
+    auth(USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
+    validateRequest(BookingValidation.resolveDisputeValidationSchema),
+    BookingController.resolveDispute,
+  );
+
 // 3. Verify Payment Callback (Customer redirect from Stripe)
 router
   .route('/verify-payment')

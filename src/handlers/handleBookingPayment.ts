@@ -123,9 +123,13 @@ export const handleBookingPayment = async (
     }
 
     // 5. Create Transaction Record
+    const amountCharged =
+      typeof booking.amountPayable === 'number'
+        ? booking.amountPayable
+        : booking.totalAmount;
     const amountReceived = checkoutSession.amount_total
       ? checkoutSession.amount_total / 100
-      : booking.totalAmount;
+      : amountCharged;
 
     const transactionPayload = {
       user: booking.customer,
@@ -196,7 +200,7 @@ export const handleBookingPayment = async (
     await NotificationServices.createNotification({
       receiver: booking.customer,
       title: 'Payment Secured in Escrow 🛡️',
-      message: `Your payment of $${Number(booking.totalAmount).toFixed(2)} for Booking #${booking.bookingNumber} is securely held in Escrow. The artisan has been notified to start work.`,
+      message: `Your payment of GH₵ ${Number(amountCharged).toFixed(2)} for Booking #${booking.bookingNumber} is securely held in Escrow. The artisan has been notified to start work.`,
       refId: booking._id,
       path: `/account/bookings/${booking._id}`,
       seen: false,
@@ -206,7 +210,7 @@ export const handleBookingPayment = async (
     await NotificationServices.createNotification({
       receiver: booking.artisan,
       title: 'Escrow Payment Secured! 💰',
-      message: `The customer has funded Booking #${booking.bookingNumber} ($${Number(booking.totalAmount).toFixed(2)}). You can now begin work safely!`,
+      message: `The customer has funded Booking #${booking.bookingNumber} (GH₵ ${Number(booking.totalAmount).toFixed(2)}). You can now begin work safely!`,
       refId: booking._id,
       path: `/pro/jobs/${booking.job}`,
       seen: false,
@@ -215,7 +219,7 @@ export const handleBookingPayment = async (
     // To Admins
     await NotificationServices.sendNotificationToAdmins({
       title: 'New Escrow Payment Received',
-      message: `${customer?.name || 'Customer'} paid $${Number(booking.totalAmount).toFixed(2)} for Booking #${booking.bookingNumber}.`,
+      message: `${customer?.name || 'Customer'} paid GH₵ ${Number(amountCharged).toFixed(2)} for Booking #${booking.bookingNumber}.`,
       refId: booking._id,
       path: `/admin/bookings/${booking._id}`,
     });
@@ -230,7 +234,7 @@ export const handleBookingPayment = async (
           jobTitle,
           bookingNumber: booking.bookingNumber,
           bookingId: String(booking._id),
-          amount: booking.totalAmount,
+          amount: amountCharged,
           transactionId: paymentTxnId,
         },
       );

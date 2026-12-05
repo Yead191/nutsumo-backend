@@ -123,6 +123,23 @@ const userSchema = new Schema<IUser, UserModal>(
       type: Date,
       default: null,
     },
+    // Referral fraud checks (duplicate accounts, self-referrals). Never sent to clients.
+    signupIp: { type: String, default: '', select: false },
+    deviceIds: { type: [String], default: [], select: false },
+
+    // Expo push tokens of the user's phones (mobile app), for calls and alerts.
+    pushTokens: {
+      type: [
+        {
+          _id: false,
+          token: { type: String, required: true },
+          platform: { type: String, enum: ['ios', 'android'], default: 'android' },
+          updatedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+      select: false,
+    },
 
     // Reference to separated ArtisanProfile module
     artisanProfile: {
@@ -176,6 +193,7 @@ userSchema.index({ role: 1, status: 1 });
 userSchema.index({ createdAt: -1 });
 userSchema.index({ referralCode: 1 }, { unique: true, sparse: true });
 userSchema.index({ referredBy: 1, createdAt: -1 });
+userSchema.index({ deviceIds: 1 });
 
 //exist user check
 userSchema.statics.isExistUserById = async (id: string) => {

@@ -8,6 +8,9 @@ import { Category } from '../category/category.model';
 import { FAQ } from '../faq/faq.model';
 import { Service } from '../service/service.model';
 import { User } from '../user/user.model';
+import { ArtisanService } from '../artisanService/artisanService.model';
+import { ArtisanProfile } from '../artisanProfile/artisanProfile.model';
+import { SettingsServices } from '../settings/settings.service';
 import {
   SUPPORT_TICKET_CATEGORIES,
   SupportTicket,
@@ -96,6 +99,118 @@ export const buildAssistantTools = (ctx: AssistantContext) => [
       return results.length
         ? JSON.stringify(results)
         : 'No match. Try other words, or draft the job without a service.';
+    },
+  }),
+
+  betaTool({
+    name: 'count_professionals',
+    description:
+      'Count the professionals on Nutsumo who offer a kind of work, from the live database (e.g. "logo design", "plumbing", "house cleaning"), optionally in an area. Returns how many are verified, how many are available now, the matching services and a few example profiles. Use this for any "how many …", "are there any …" or "who can do …" question; never guess numbers.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        work: { type: 'string', description: 'The kind of work or profession, e.g. "logo designer"' },
+        location: { type: 'string', description: 'Town or area to narrow to, if the user named one' },
+      },
+      required: ['work'],
+      additionalProperties: false,
+    },
+    run: async ({ work, location }) => {
+      // "logo designers" -> ["logo", "design"]: drop plurals/-er so names match.
+      const words = clean(work, 120)
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(w => w.length > 2)
+        .map(w => w.replace(/(ers|er|ists|ist|s)$/, '') || w)
+        .filter(w => w.length > 2)
+        .slice(0, 5);
+      if (words.length === 0) return 'Please describe the kind of work in a few words.';
+      const pattern = new RegExp(words.map(escapeRegex).join('|'), 'i');
+
+      const [services, categories] = await Promise.all([
+        Service.find({ isActive: true, name: pattern }).select('name category').limit(25).lean(),
+        Category.find({ isActive: true, name: pattern }).select('name').limit(10).lean(),
+      ]);
+      const serviceIds = services.map((s: any) => s._id);
+      const categoryIds = categories.map((c: any) => c._id);
+
+      const [offeringArtisans, tradeProfiles] = await Promise.all([
+        ArtisanService.distinct('artisan', {
+          isActive: true,
+          reviewStatus: { $ne: 'REJECTED' },
+          $or: [
+            { service: { $in: serviceIds } },
+            { category: { $in: categoryIds } },
+            { customName: pattern },
+          ],
+        }),
+        ArtisanProfile.distinct('user', { trade: pattern }),
+      ]);
+      const candidateIds = [...new Set([...offeringArtisans, ...tradeProfiles].map(String))].map(
+        id => new Types.ObjectId(id),
+      );
+
+      const verifiedUsers = await User.find({
+        _id: { $in: candidateIds },
+        role: 'ARTISAN',
+        identityStatus: 'verified',
+        status: { $nin: ['blocked', 'rejected'] },
+      })
+        .select('_id name')
+        .lean();
+      const verifiedIds = verifiedUsers.map((u: any) => u._id);
+
+      const area = clean(location, 80);
+      const profileFilter: Record<string, unknown> = { user: { $in: verifiedIds } };
+      if (area) profileFilter.location = new RegExp(escapeRegex(area), 'i');
+      const profiles = await ArtisanProfile.find(profileFilter)
+        .select('user availabilityStatus rating reviewsCount trade location')
+        .sort({ rating: -1, reviewsCount: -1 })
+        .lean();
+      const names = new Map(verifiedUsers.map((u: any) => [String(u._id), u.name]));
+
+      return JSON.stringify({
+        searchedFor: words.join(' '),
+        area: area || null,
+        verifiedProfessionals: area ? profiles.length : verifiedIds.length,
+        availableNow: profiles.filter((p: any) => p.availabilityStatus === 'Available').length,
+        listedButNotYetVerified: candidateIds.length - verifiedIds.length,
+        matchingServices: services.slice(0, 8).map((s: any) => s.name),
+        matchingCategories: categories.map((c: any) => c.name),
+        examples: profiles.slice(0, 5).map((p: any) => ({
+          name: names.get(String(p.user)),
+          trade: p.trade,
+          location: p.location,
+          rating: p.rating,
+          reviews: p.reviewsCount,
+          available: p.availabilityStatus === 'Available',
+          profile: `/job-seeker/${p.user}`,
+        })),
+        browse: '/browse-pros',
+      });
+    },
+  }),
+
+  betaTool({
+    name: 'get_fees_and_rewards',
+    description:
+      "Get Nutsumo's current fee rates (VAT, NHIL, GETFund levy, platform fee) and the referral reward terms. Rates are set by admins and can change, so call this whenever the user asks about fees, deductions, what a pro receives, or referral rewards.",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    run: async () => {
+      const settings = await SettingsServices.getPublicSettings();
+      return JSON.stringify({
+        feesPercentOfBookingAmount: {
+          vat: settings.fees.vatRate,
+          nhil: settings.fees.nhilRate,
+          getFundLevy: settings.fees.getFundRate,
+          taxesTotal: settings.fees.taxRate,
+          nutsumoPlatformFee: settings.fees.platformFeeRate,
+          totalDeducted: settings.fees.totalDeductionRate,
+          proReceives: Number((100 - settings.fees.totalDeductionRate).toFixed(2)),
+        },
+        whoPays: 'Deducted from the professional\'s payout. The customer pays the quoted amount.',
+        referral: settings.referral,
+      });
     },
   }),
 

@@ -5,7 +5,14 @@ import { Review } from './review.model';
 import { Booking } from '../booking/booking.model';
 import { ArtisanProfile } from '../artisanProfile/artisanProfile.model';
 import { BOOKING_STATUSES } from '../booking/booking.constants';
-import { REVIEW_SEARCHABLE_FIELDS, REVIEW_STATUSES } from './review.constants';
+import {
+  REVIEW_CRITERIA,
+  REVIEW_SEARCHABLE_FIELDS,
+  REVIEW_STATUSES,
+  ReviewCriteriaInput,
+  criteriaFields,
+  overallRating,
+} from './review.constants';
 import QueryBuilder from '../../builder/QueryBuilder';
 import { NotificationServices } from '../notification/notification.service';
 import { kafkaProducer } from '../../../tools/kafka/kafka-producers/kafka.producer';
@@ -65,15 +72,17 @@ export const recalculateArtisanRating = async (
  */
 const createReview = async (
   customerId: string,
-  payload: {
+  payload: ReviewCriteriaInput & {
     booking: string;
-    rating: number;
+    rating?: number;
     comment: string;
-    qualityRating?: number;
-    communicationRating?: number;
-    timelinessRating?: number;
   },
 ) => {
+  const rating = overallRating(payload);
+  if (rating === null) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Score all five criteria to leave a review');
+  }
+
   const booking = await Booking.findById(payload.booking);
   if (!booking) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Booking not found');
@@ -107,18 +116,16 @@ const createReview = async (
     job: booking.job,
     customer: new Types.ObjectId(customerId),
     artisan: booking.artisan,
-    rating: payload.rating,
+    rating,
     comment: payload.comment,
-    qualityRating: payload.qualityRating ?? null,
-    communicationRating: payload.communicationRating ?? null,
-    timelinessRating: payload.timelinessRating ?? null,
+    ...criteriaFields(payload),
     isPublic: true,
     status: REVIEW_STATUSES.ACTIVE,
   });
 
   // Link review back to Booking and cache rating/feedback
   booking.review = reviewDoc._id as Types.ObjectId;
-  booking.customerRating = payload.rating;
+  booking.customerRating = rating;
   booking.customerFeedback = payload.comment;
   await booking.save();
 
@@ -132,7 +139,7 @@ const createReview = async (
   await NotificationServices.createNotification({
     receiver: booking.artisan,
     title: 'New Review Received ⭐',
-    message: `${customer?.name || 'A customer'} left you a ${payload.rating}-star review for "${job?.title || 'Job Service'}".`,
+    message: `${customer?.name || 'A customer'} left you a ${rating}-star review for "${job?.title || 'Job Service'}".`,
     refId: reviewDoc._id as Types.ObjectId,
     path: `/pro/jobs/${booking._id}`,
     seen: false,
@@ -147,7 +154,7 @@ const createReview = async (
         bookingId: String(booking._id),
         artisanId: String(booking.artisan),
         customerId: String(customerId),
-        rating: payload.rating,
+        rating,
       },
     });
   } catch (err: any) {
@@ -196,9 +203,10 @@ const getArtisanReviews = async (
   let totalRatingSum = 0;
 
   distributionAgg.forEach(item => {
-    const star = Math.round(item._id);
+    // Overall scores can be decimals (average of five criteria): bucket by star.
+    const star = Math.min(5, Math.max(1, Math.round(item._id)));
     if (distribution[star] !== undefined) {
-      distribution[star] = item.count;
+      distribution[star] += item.count;
     }
     totalCount += item.count;
     totalRatingSum += item._id * item.count;
@@ -206,6 +214,35 @@ const getArtisanReviews = async (
 
   const averageRating =
     totalCount > 0 ? Number((totalRatingSum / totalCount).toFixed(1)) : 5.0;
+
+  // 1b. Average per criterion (over the reviews that scored it)
+  const criteriaGroup: Record<string, unknown> = { _id: null };
+  for (const c of REVIEW_CRITERIA) {
+    criteriaGroup[c.key + 'Avg'] = { $avg: '$' + c.key };
+    criteriaGroup[c.key + 'Count'] = {
+      $sum: { $cond: [{ $gt: ['$' + c.key, 0] }, 1, 0] },
+    };
+  }
+  const criteriaAgg = await Review.aggregate([
+    {
+      $match: {
+        artisan: artisanObjectId,
+        status: REVIEW_STATUSES.ACTIVE,
+        isPublic: true,
+      },
+    },
+    { $group: criteriaGroup as any },
+  ]);
+  const criteriaRow = criteriaAgg[0] || {};
+  const criteria = REVIEW_CRITERIA.map(c => {
+    const avg = criteriaRow[c.key + 'Avg'];
+    return {
+      key: c.key,
+      label: c.label,
+      average: typeof avg === 'number' ? Number(avg.toFixed(1)) : null,
+      count: criteriaRow[c.key + 'Count'] || 0,
+    };
+  });
 
   // 2. QueryBuilder for paginated reviews
   const qb = new QueryBuilder(
@@ -244,6 +281,7 @@ const getArtisanReviews = async (
       averageRating,
       totalReviews: totalCount,
       ratingDistribution: distribution,
+      criteria,
     },
     reviews,
     pagination,
@@ -366,12 +404,9 @@ const getMyReviews = async (
 const updateReview = async (
   reviewId: string,
   customerId: string,
-  payload: {
+  payload: ReviewCriteriaInput & {
     rating?: number;
     comment?: string;
-    qualityRating?: number;
-    communicationRating?: number;
-    timelinessRating?: number;
   },
 ) => {
   const review = await Review.findById(reviewId);
@@ -386,21 +421,24 @@ const updateReview = async (
     );
   }
 
-  if (payload.rating !== undefined) {
-    review.rating = payload.rating;
-  }
   if (payload.comment !== undefined) {
     review.comment = payload.comment;
   }
-  if (payload.qualityRating !== undefined) {
-    review.qualityRating = payload.qualityRating;
+  let criteriaChanged = false;
+  for (const c of REVIEW_CRITERIA) {
+    const value = payload[c.key];
+    if (typeof value === 'number') {
+      (review as any)[c.key] = value;
+      criteriaChanged = true;
+    }
   }
-  if (payload.communicationRating !== undefined) {
-    review.communicationRating = payload.communicationRating;
-  }
-  if (payload.timelinessRating !== undefined) {
-    review.timelinessRating = payload.timelinessRating;
-  }
+  // Once all five are scored, the overall score is their average.
+  const current: ReviewCriteriaInput = {};
+  for (const c of REVIEW_CRITERIA) current[c.key] = (review as any)[c.key];
+  const nextRating = overallRating({ ...current, rating: payload.rating ?? review.rating });
+  const ratingChanged = nextRating !== null && nextRating !== review.rating;
+  if (nextRating !== null) review.rating = nextRating;
+  payload.rating = ratingChanged || criteriaChanged ? review.rating : undefined;
 
   await review.save();
 

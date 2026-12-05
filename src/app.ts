@@ -12,6 +12,23 @@ import { handleChunkUpload } from './helpers/handleChunkUpload';
 import { fileStreamHandler } from './helpers/fileStreamingHelper';
 import { handleStripeWebhook } from './webhooks/handleStripeWebhook';
 const app = express();
+
+// HTTPS: TLS is terminated by the reverse proxy (nginx / Kong / load balancer).
+// Trust its X-Forwarded-* headers so req.secure and client IPs are correct.
+app.set('trust proxy', process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY : 1);
+
+const forceHttps = process.env.FORCE_HTTPS === 'true';
+app.use((req, res, next) => {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  if (secure) {
+    // Browsers remember to use HTTPS for a year (only sent over HTTPS).
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  } else if (forceHttps && req.method === 'GET' && !req.path.startsWith('/api/stripe/webhook')) {
+    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
 app.post(
   '/api/stripe/webhook',
   express.raw({ type: 'application/json' }),
@@ -41,10 +58,15 @@ const limiter = rateLimit({
 
 app.use(
   session({
-    secret: 'your_secret_key',
+    secret: process.env.SESSION_SECRET || process.env.JWT_SECRET || 'your_secret_key',
     resave: false,
     saveUninitialized: true,
-    cookie: { secure: false }, // Secure should be true in production with HTTPS
+    // Secure cookies over HTTPS in production ('auto' follows req.secure).
+    cookie: {
+      secure: process.env.NODE_ENV === 'production' ? 'auto' : false,
+      httpOnly: true,
+      sameSite: 'lax',
+    },
   }),
 );
 app.use(requestIp.mw());

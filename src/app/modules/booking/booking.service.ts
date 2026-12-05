@@ -33,6 +33,26 @@ import { recalculateArtisanRating } from '../review/review.service';
 import { WalletServices } from '../wallet/wallet.service';
 import { stripContactDetails } from '../../../shared/contactPrivacy';
 import { TrackingServices } from './booking.tracking';
+import { ReferralRewardServices } from '../referral/referralReward.service';
+import {
+  ReviewCriteriaInput,
+  criteriaFields,
+  overallRating,
+} from '../review/review.constants';
+import { DisputeDecision } from './booking.interface';
+import { SettingsServices } from '../settings/settings.service';
+
+const money = (value: number) => Number((Number(value) || 0).toFixed(2));
+
+/** What the customer is charged: the job amount minus any referral discount. */
+export const payableAmount = (booking: {
+  totalAmount: number;
+  amountPayable?: number | null;
+  discountAmount?: number | null;
+}) =>
+  typeof booking.amountPayable === 'number'
+    ? booking.amountPayable
+    : money(booking.totalAmount - (booking.discountAmount || 0));
 
 /** Live GPS points are only served by the /tracking endpoint. */
 const hideTrackingPoint = (booking: any) => {
@@ -80,15 +100,16 @@ const createBookingCheckoutSession = async (
   const artisanUser = booking.artisan as any;
   const jobDoc = booking.job as any;
 
+  const checkoutCurrency = await SettingsServices.getCheckoutCurrency();
   const line_items = [
     {
       price_data: {
-        currency: 'usd',
+        currency: checkoutCurrency,
         product_data: {
           name: `Booking #${booking.bookingNumber} - ${jobDoc?.title || 'Service'}`,
           description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${jobDoc?.title || 'Service'}"`,
         },
-        unit_amount: Math.round(booking.totalAmount * 100),
+        unit_amount: Math.round(payableAmount(booking) * 100),
       },
       quantity: 1,
     },
@@ -434,7 +455,10 @@ const disputeBooking = async (
     );
   }
 
+  booking.statusBeforeDispute = booking.status;
   booking.status = BOOKING_STATUSES.DISPUTED;
+  booking.disputeStatus = 'OPEN';
+  booking.disputeResolution = null;
   booking.disputeReason = payload.reason;
   booking.disputedBy = new Types.ObjectId(userId);
   booking.disputedAt = new Date();
@@ -472,7 +496,7 @@ const disputeBooking = async (
 const confirmBookingCompletion = async (
   bookingId: string,
   customerId: string,
-  payload: { rating?: number; feedback?: string },
+  payload: ReviewCriteriaInput & { rating?: number; feedback?: string },
 ) => {
   const booking = await Booking.findById(bookingId);
   if (!booking) {
@@ -485,6 +509,10 @@ const confirmBookingCompletion = async (
       'Only the job customer can confirm completion',
     );
   }
+
+  // Five-criteria review: the overall rating is the average of the criteria.
+  const rating = overallRating(payload);
+  if (rating !== null) payload.rating = rating;
 
   if (booking.status !== BOOKING_STATUSES.DELIVERED) {
     throw new ApiError(
@@ -515,6 +543,7 @@ const confirmBookingCompletion = async (
           artisan: booking.artisan,
           rating: payload.rating,
           comment: payload.feedback || 'Completed successfully',
+          ...criteriaFields(payload),
           isPublic: true,
           status: 'ACTIVE',
         });
@@ -799,6 +828,17 @@ const releaseBookingPayout = async (
     );
   }
 
+  // Escrow released: this can be the referred user's first qualifying job.
+  await ReferralRewardServices.onPayoutReleased({
+    _id: booking._id as Types.ObjectId,
+    customer: booking.customer as Types.ObjectId,
+    artisan: booking.artisan as Types.ObjectId,
+    totalAmount: booking.totalAmount,
+    platformServiceFeeAmount: booking.platformServiceFeeAmount,
+    platformServiceFeeRate: booking.platformServiceFeeRate,
+    paymentStatus: booking.paymentStatus,
+  });
+
   // In-App Notification to Artisan
   await NotificationServices.createNotification({
     receiver: booking.artisan,
@@ -870,7 +910,8 @@ const getMyBookings = async (
       },
       {
         path: 'review',
-        select: 'rating comment reply qualityRating communicationRating timelinessRating createdAt',
+        select:
+          'rating comment reply qualityRating communicationRating timelinessRating professionalismRating valueRating createdAt',
       },
     ]),
     query,
@@ -976,7 +1017,7 @@ const getSingleBooking = async (
       {
         path: 'review',
         select:
-          'rating comment qualityRating communicationRating timelinessRating reply createdAt',
+          'rating comment qualityRating communicationRating timelinessRating professionalismRating valueRating reply createdAt',
       },
     ])
     .lean();
@@ -1002,6 +1043,332 @@ const getSingleBooking = async (
   return booking;
 };
 
+/**
+ * 11. RESOLVE DISPUTE (ADMIN)
+ *  - RELEASE_TO_ARTISAN: the work stands; booking completes and the payout
+ *    goes through the normal approve → release steps.
+ *  - REFUND_CUSTOMER: the customer gets the escrow back (Stripe refund, or a
+ *    manual refund recorded with a reference); the booking is cancelled.
+ *  - RESUME_WORK: the dispute is closed and the booking returns to the stage
+ *    it was at.
+ */
+const resolveDispute = async (
+  bookingId: string,
+  adminId: string,
+  payload: {
+    decision: DisputeDecision;
+    notes: string;
+    refundMethod?: 'STRIPE' | 'MANUAL';
+    refundReference?: string;
+  },
+) => {
+  const booking = await Booking.findById(bookingId);
+  if (!booking) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Booking not found');
+  }
+  if (booking.status !== BOOKING_STATUSES.DISPUTED) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      `Only disputed bookings can be resolved (current status: ${booking.status}).`,
+    );
+  }
+
+  const now = new Date();
+  const resolution = {
+    decision: payload.decision,
+    notes: payload.notes,
+    refundAmount: 0,
+    refundReference: '',
+    resolvedBy: new Types.ObjectId(adminId),
+    resolvedAt: now,
+  };
+  let customerMessage = '';
+  let artisanMessage = '';
+
+  if (payload.decision === 'RELEASE_TO_ARTISAN') {
+    const paid =
+      booking.paymentStatus === BOOKING_PAYMENT_STATUSES.ESCROW_HELD ||
+      booking.paymentStatus === BOOKING_PAYMENT_STATUSES.PAID;
+    if (!paid) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'This booking was never paid, so there is nothing to release.',
+      );
+    }
+    booking.status = BOOKING_STATUSES.COMPLETED;
+    booking.completionDate = booking.completionDate || now;
+    booking.customerConfirmedAt = booking.customerConfirmedAt || now;
+    booking.payoutStatus = BOOKING_PAYOUT_STATUSES.PENDING;
+    await Job.findByIdAndUpdate(booking.job, { status: JOB_STATUSES.COMPLETED });
+    customerMessage = `Nutsumo closed the dispute on Booking #${booking.bookingNumber} in the professional's favour. The booking is now completed.`;
+    artisanMessage = `The dispute on Booking #${booking.bookingNumber} was resolved in your favour. Your payout is queued for approval.`;
+  } else if (payload.decision === 'REFUND_CUSTOMER') {
+    if (booking.payoutStatus === BOOKING_PAYOUT_STATUSES.RELEASED) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'The payout was already released to the professional; a refund must be handled manually.',
+      );
+    }
+    const refundAmount = payableAmount(booking);
+    const wasPaid =
+      booking.paymentStatus === BOOKING_PAYMENT_STATUSES.ESCROW_HELD ||
+      booking.paymentStatus === BOOKING_PAYMENT_STATUSES.PAID;
+
+    if (wasPaid) {
+      if ((payload.refundMethod || 'STRIPE') === 'STRIPE') {
+        const paymentIntent = booking.stripePaymentIntentId;
+        if (!paymentIntent || !paymentIntent.startsWith('pi_')) {
+          throw new ApiError(
+            StatusCodes.BAD_REQUEST,
+            'No Stripe payment was found for this booking. Refund it manually and record the reference.',
+          );
+        }
+        const refund = await stripe.refunds.create({
+          payment_intent: paymentIntent,
+          amount: Math.round(refundAmount * 100),
+          metadata: { bookingId: String(booking._id), reason: 'dispute_refund' },
+        });
+        booking.refundId = refund.id;
+        resolution.refundReference = refund.id;
+      } else {
+        if (!payload.refundReference) {
+          throw new ApiError(
+            StatusCodes.BAD_REQUEST,
+            'Add the reference of the manual refund (e.g. the MoMo or bank transaction id).',
+          );
+        }
+        booking.refundId = payload.refundReference;
+        resolution.refundReference = payload.refundReference;
+      }
+      booking.refundAmount = refundAmount;
+      resolution.refundAmount = refundAmount;
+      booking.paymentStatus = BOOKING_PAYMENT_STATUSES.REFUNDED;
+
+      await Transaction.create({
+        user: booking.customer,
+        total_price: refundAmount,
+        payment_received: refundAmount,
+        transaction_id: `REFUND-${booking.bookingNumber}`,
+        payment_method: payload.refundMethod === 'MANUAL' ? 'MANUAL' : 'card',
+        status: TRANSACTION_STATUS.SUCCESS,
+        type: TRANSACTION_TYPE.DEBIT,
+        category: TRANSACTION_CATEGORY.SERVICE,
+        order: booking._id,
+      });
+    }
+
+    booking.payoutStatus = BOOKING_PAYOUT_STATUSES.REJECTED;
+    booking.status = BOOKING_STATUSES.CANCELLED;
+    booking.cancelledAt = now;
+    booking.cancelledBy = new Types.ObjectId(adminId);
+    booking.cancellationReason = `Dispute resolved with a refund: ${payload.notes}`;
+    await Job.findByIdAndUpdate(booking.job, { status: JOB_STATUSES.CANCELLED });
+    // Any referral reward this booking produced is taken back.
+    await ReferralRewardServices.onBookingRefunded(booking._id as Types.ObjectId);
+    customerMessage = wasPaid
+      ? `Nutsumo resolved the dispute on Booking #${booking.bookingNumber} with a refund of GH₵ ${refundAmount.toFixed(2)}.`
+      : `Nutsumo closed the dispute on Booking #${booking.bookingNumber} and cancelled the booking.`;
+    artisanMessage = `The dispute on Booking #${booking.bookingNumber} was resolved with a refund to the customer. The booking is cancelled.`;
+  } else {
+    const resumeTo = (booking.statusBeforeDispute as any) || BOOKING_STATUSES.IN_PROGRESS;
+    booking.status = [
+      BOOKING_STATUSES.COMPLETED,
+      BOOKING_STATUSES.CANCELLED,
+      BOOKING_STATUSES.DISPUTED,
+    ].includes(resumeTo)
+      ? BOOKING_STATUSES.IN_PROGRESS
+      : resumeTo;
+    customerMessage = `The dispute on Booking #${booking.bookingNumber} was closed. The booking continues from where it was.`;
+    artisanMessage = customerMessage;
+  }
+
+  booking.disputeStatus = 'RESOLVED';
+  booking.disputeResolution = resolution;
+  if (payload.notes) {
+    customerMessage += ` Note from Nutsumo: "${payload.notes}"`;
+    artisanMessage += ` Note from Nutsumo: "${payload.notes}"`;
+  }
+  await booking.save();
+
+  await Promise.all([
+    NotificationServices.createNotification({
+      receiver: booking.customer,
+      title: 'Dispute resolved',
+      message: customerMessage,
+      refId: booking._id,
+      path: `/account/bookings/${booking._id}`,
+      seen: false,
+    }),
+    NotificationServices.createNotification({
+      receiver: booking.artisan,
+      title: 'Dispute resolved',
+      message: artisanMessage,
+      refId: booking._id,
+      path: `/pro/jobs/${booking.job}`,
+      seen: false,
+    }),
+  ]);
+
+  return booking;
+};
+
+/**
+ * 12. FINANCIAL OVERVIEW (ADMIN)
+ * Money in (what customers paid), split into taxes, the Nutsumo platform fee,
+ * referral discounts Nutsumo covered and professional payouts.
+ */
+const getFinancialOverview = async (query: { days?: string | number }) => {
+  const days = Math.min(365, Math.max(7, Number(query.days) || 30));
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const seriesStart = new Date(startOfToday);
+  seriesStart.setDate(seriesStart.getDate() - (days - 1));
+
+  const paidStatuses = [
+    BOOKING_PAYMENT_STATUSES.ESCROW_HELD,
+    BOOKING_PAYMENT_STATUSES.PAID,
+  ];
+  const collected = {
+    $ifNull: [
+      '$amountPayable',
+      { $subtract: ['$totalAmount', { $ifNull: ['$discountAmount', 0] }] },
+    ],
+  };
+  const taxes = {
+    $add: [
+      { $ifNull: ['$vatAmount', 0] },
+      { $ifNull: ['$nhilAmount', 0] },
+      { $ifNull: ['$getFundLevyAmount', 0] },
+    ],
+  };
+  const sums = {
+    bookings: { $sum: 1 },
+    jobValue: { $sum: '$totalAmount' },
+    collected: { $sum: collected },
+    vat: { $sum: { $ifNull: ['$vatAmount', 0] } },
+    nhil: { $sum: { $ifNull: ['$nhilAmount', 0] } },
+    getFund: { $sum: { $ifNull: ['$getFundLevyAmount', 0] } },
+    taxes: { $sum: taxes },
+    platformFees: { $sum: { $ifNull: ['$platformServiceFeeAmount', 0] } },
+    discounts: { $sum: { $ifNull: ['$discountAmount', 0] } },
+    artisanNet: { $sum: { $ifNull: ['$artisanPayoutAmount', 0] } },
+  };
+
+  const [totals, today, month, series, payoutGroups, refunds, disputes] =
+    await Promise.all([
+      Booking.aggregate([
+        { $match: { paymentStatus: { $in: paidStatuses } } },
+        { $group: { _id: null, ...sums } },
+      ]),
+      Booking.aggregate([
+        { $match: { paymentStatus: { $in: paidStatuses }, paidAt: { $gte: startOfToday } } },
+        { $group: { _id: null, ...sums } },
+      ]),
+      Booking.aggregate([
+        { $match: { paymentStatus: { $in: paidStatuses }, paidAt: { $gte: startOfMonth } } },
+        { $group: { _id: null, ...sums } },
+      ]),
+      Booking.aggregate([
+        { $match: { paymentStatus: { $in: paidStatuses }, paidAt: { $gte: seriesStart } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt' } },
+            ...sums,
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
+      Booking.aggregate([
+        {
+          $match: {
+            paymentStatus: { $in: paidStatuses },
+            status: { $ne: BOOKING_STATUSES.CANCELLED },
+          },
+        },
+        {
+          $group: {
+            _id: { status: '$status', payoutStatus: '$payoutStatus' },
+            count: { $sum: 1 },
+            amount: { $sum: { $ifNull: ['$artisanPayoutAmount', 0] } },
+          },
+        },
+      ]),
+      Booking.aggregate([
+        { $match: { paymentStatus: BOOKING_PAYMENT_STATUSES.REFUNDED } },
+        { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: { $ifNull: ['$refundAmount', 0] } } } },
+      ]),
+      Booking.countDocuments({ status: BOOKING_STATUSES.DISPUTED }),
+    ]);
+
+  const shape = (row?: any) => {
+    const r = row || {};
+    const platformFees = money(r.platformFees);
+    const discounts = money(r.discounts);
+    return {
+      bookings: r.bookings || 0,
+      jobValue: money(r.jobValue),
+      collected: money(r.collected),
+      taxes: {
+        vat: money(r.vat),
+        nhil: money(r.nhil),
+        getFund: money(r.getFund),
+        total: money(r.taxes),
+      },
+      platformFees,
+      referralDiscounts: discounts,
+      platformNetEarnings: money(platformFees - discounts),
+      artisanNet: money(r.artisanNet),
+    };
+  };
+
+  const byDay = new Map(series.map((row: any) => [row._id, row]));
+  const daily = Array.from({ length: days }, (_, i) => {
+    const d = new Date(seriesStart);
+    d.setDate(d.getDate() + i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const s = shape(byDay.get(key));
+    return {
+      date: key,
+      bookings: s.bookings,
+      collected: s.collected,
+      taxes: s.taxes.total,
+      platformFees: s.platformFees,
+      platformNetEarnings: s.platformNetEarnings,
+    };
+  });
+
+  const payouts = { inEscrow: 0, awaitingApproval: 0, approved: 0, released: 0 };
+  const payoutCounts = { inEscrow: 0, awaitingApproval: 0, approved: 0, released: 0 };
+  for (const g of payoutGroups) {
+    const { status, payoutStatus } = g._id;
+    let bucket: keyof typeof payouts = 'inEscrow';
+    if (payoutStatus === BOOKING_PAYOUT_STATUSES.RELEASED) bucket = 'released';
+    else if (payoutStatus === BOOKING_PAYOUT_STATUSES.APPROVED) bucket = 'approved';
+    else if (status === BOOKING_STATUSES.COMPLETED) bucket = 'awaitingApproval';
+    payouts[bucket] += g.amount;
+    payoutCounts[bucket] += g.count;
+  }
+
+  return {
+    currency: 'GHS',
+    days,
+    total: shape(totals[0]),
+    today: shape(today[0]),
+    thisMonth: shape(month[0]),
+    daily,
+    payouts: {
+      inEscrow: money(payouts.inEscrow),
+      awaitingApproval: money(payouts.awaitingApproval),
+      approved: money(payouts.approved),
+      released: money(payouts.released),
+      counts: payoutCounts,
+    },
+    refunds: { count: refunds[0]?.count || 0, amount: money(refunds[0]?.amount) },
+    openDisputes: disputes,
+  };
+};
+
 export const BookingServices = {
   createBookingCheckoutSession,
   verifyBookingPayment,
@@ -1015,4 +1382,6 @@ export const BookingServices = {
   getMyBookings,
   getAllBookingsAdmin,
   getSingleBooking,
+  resolveDispute,
+  getFinancialOverview,
 };

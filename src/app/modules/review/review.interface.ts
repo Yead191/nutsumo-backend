@@ -24,6 +24,8 @@ export interface IReview {
   qualityRating?: number;
   communicationRating?: number;
   timelinessRating?: number;
+  professionalismRating?: number;
+  valueRating?: number;
 
   // Artisan reply/response to the review
   reply?: IReviewReply | null;

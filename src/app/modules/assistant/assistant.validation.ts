@@ -16,4 +16,16 @@ const chatValidationSchema = z.object({
   }),
 });
 
-export const AssistantValidations = { chatValidationSchema };
+const updateTicketValidationSchema = z.object({
+  body: z
+    .object({
+      status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']).optional(),
+      priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
+      assignToMe: z.boolean().optional(),
+      note: z.string().trim().min(1).max(5000).optional(),
+      reply: z.string().trim().min(2).max(5000).optional(),
+    })
+    .refine(b => Object.values(b).some(v => v !== undefined), 'Nothing to update'),
+});
+
+export const AssistantValidations = { chatValidationSchema, updateTicketValidationSchema };

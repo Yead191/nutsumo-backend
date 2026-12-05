@@ -45,6 +45,7 @@ const reviewSchema = new Schema<IReview, ReviewModel>(
       required: true,
       index: true,
     },
+    // Overall score: the average of the five criteria (may be a decimal, e.g. 4.4).
     rating: {
       type: Number,
       required: true,
@@ -70,6 +71,18 @@ const reviewSchema = new Schema<IReview, ReviewModel>(
       default: null,
     },
     timelinessRating: {
+      type: Number,
+      min: 1,
+      max: 5,
+      default: null,
+    },
+    professionalismRating: {
+      type: Number,
+      min: 1,
+      max: 5,
+      default: null,
+    },
+    valueRating: {
       type: Number,
       min: 1,
       max: 5,

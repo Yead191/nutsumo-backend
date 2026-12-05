@@ -31,6 +31,9 @@ export type IRegisterData = {
   company?: string
   interest?: string
   referralCode?: string
+  /** Set by the controller for referral fraud checks. */
+  deviceId?: string
+  signupIp?: string
 }
 export type IRegisterVendor = {
   fullName: string;

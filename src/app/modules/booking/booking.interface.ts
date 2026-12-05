@@ -49,6 +49,17 @@ export interface IBookingTracking {
   arrivingSoonNotified?: boolean;
 }
 
+export type DisputeDecision = 'RELEASE_TO_ARTISAN' | 'REFUND_CUSTOMER' | 'RESUME_WORK';
+
+export interface IDisputeResolution {
+  decision: DisputeDecision;
+  notes?: string;
+  refundAmount?: number;
+  refundReference?: string;
+  resolvedBy?: Types.ObjectId | null;
+  resolvedAt?: Date | null;
+}
+
 export interface IBooking {
   bookingNumber: string;
   job: Types.ObjectId;
@@ -66,8 +77,15 @@ export interface IBooking {
   nhilAmount: number;         // e.g. 2.50
   getFundLevyRate: number;    // 2.5% (Ghana Education Trust Fund Levy)
   getFundLevyAmount: number;  // e.g. 2.50
+  statutoryLevyRate?: number;       // VAT + NHIL + GETFund (taxes only)
+  statutoryLevyAmount?: number;
   platformServiceFeeRate: number;   // 2.5% Nutsumo platform fee
   platformServiceFeeAmount: number;
+
+  // Referral discount (paid by Nutsumo; the professional's payout is unchanged)
+  discountAmount?: number;
+  amountPayable?: number | null;    // what the customer is charged = totalAmount - discountAmount
+  referralReward?: Types.ObjectId | null;
 
   // Total withheld (statutory + platform fee) and artisan payout
   platformCommissionRate: number; // 22.5%
@@ -101,6 +119,9 @@ export interface IBooking {
   disputeReason?: string;
   disputedBy?: Types.ObjectId | null;
   disputedAt?: Date | null;
+  disputeStatus?: 'NONE' | 'OPEN' | 'RESOLVED';
+  statusBeforeDispute?: BookingStatus | null;
+  disputeResolution?: IDisputeResolution | null;
 
   // Dedicated Review ref
   review?: Types.ObjectId | null;

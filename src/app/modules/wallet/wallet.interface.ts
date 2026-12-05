@@ -7,7 +7,8 @@ export type WithdrawalMethod = 'BANK' | 'MOMO' | 'STRIPE';
 export type LedgerEntryType =
   | 'CREDIT_RELEASE'
   | 'DEBIT_WITHDRAW'
-  | 'CREDIT_REVERSAL';
+  | 'CREDIT_REVERSAL'
+  | 'CREDIT_REFERRAL';
 
 export interface IPayoutDestination {
   method: PayoutDestinationMethod;
@@ -45,6 +46,8 @@ export interface IWalletLedger {
 export interface IWithdrawal {
   artisan: Types.ObjectId;
   amount: number;
+  fee?: number;
+  netAmount?: number;
   status: WithdrawalStatus;
   method: WithdrawalMethod;
   destination?: IPayoutDestination;

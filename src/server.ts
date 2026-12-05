@@ -11,6 +11,8 @@ import { seedSuperAdmin } from './DB/seedAdmin';
 import { setupCluster } from './config/cluster/node.cluster';
 import cluster from 'cluster';
 import { loadConsumer } from './tools/kafka/kafka-consumers';
+import { ReferralRewardServices } from './app/modules/referral/referralReward.service';
+import { ReferralServices } from './app/modules/referral/referral.service';
 // import { setupSecurity } from "./app/modules/cluster/setup.security";
 
 //uncaught exception
@@ -73,6 +75,10 @@ export async function main() {
 
     // Initialize Kafka consumers
     await loadConsumer();
+
+    // Referral rewards: release matured rewards; add rows for older referrals.
+    ReferralRewardServices.startScheduler();
+    if (!cluster.worker || cluster.worker.id === 1) void ReferralServices.backfillLegacyReferrals();
 
     // Notify master that worker is ready
     if (cluster.worker) {

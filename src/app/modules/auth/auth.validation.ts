@@ -12,6 +12,7 @@ const createLoginZodSchema = z.object({
   body: z.object({
     email: z.string({ required_error: 'Email is required' }),
     password: z.string({ required_error: 'Password is required' }),
+    deviceId: z.string().trim().max(100).optional(),
   }),
 });
 
@@ -74,6 +75,7 @@ const createRegisterUserZodSchema = z.object({
     role: z.enum([USER_ROLES.USER, USER_ROLES.ARTISAN]).optional(),
     trade: z.string().optional(),
     referralCode: z.string().trim().max(32).optional(),
+    deviceId: z.string().trim().max(100).optional(),
   }),
 });
 
@@ -177,6 +179,7 @@ const googleLoginZodSchema = z.object({
       required_error: 'Google ID token is required',
     }),
     referralCode: z.string().trim().max(32).optional(),
+    deviceId: z.string().trim().max(100).optional(),
   }),
 });
 

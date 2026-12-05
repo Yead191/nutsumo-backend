@@ -8,6 +8,21 @@ import { User } from '../user/user.model';
 import { USER_ROLES } from '../../../enums/user';
 import { JwtPayload } from 'jsonwebtoken';
 import { kafkaProducer } from '../../../tools/kafka/kafka-producers/kafka.producer';
+import { sendPushToUsers } from '../../../helpers/pushHelper';
+
+/** Mirror an in-app notification to the user's phones. */
+const pushNotification = (n: any) => {
+  if (!n?.receiver || !n?.title) return;
+  const isCall = n.type === 'CALL';
+  void sendPushToUsers([n.receiver], {
+    title: n.title,
+    body: n.message || '',
+    data: { type: n.type || 'GENERAL', path: n.path || null, refId: n.refId ? String(n.refId) : null, notificationId: String(n._id || '') },
+    channelId: 'default',
+    // A missed call replaces the "is calling" notification for the same call.
+    ...(isCall && n.refId ? { tag: `call-${n.refId}` } : {}),
+  });
+};
 
 const createNotification = async (data: INotification) => {
   await kafkaProducer.sendMessage('utils', {
@@ -20,6 +35,7 @@ const saveNotification = async (data: INotification) => {
   const io = global.socketServer;
   const result = await Notification.create(data);
   io?.emit(`getNotification::${data.receiver}`, result);
+  pushNotification(result);
   return result;
 };
 
@@ -47,6 +63,7 @@ const createBulkNotifications = async (
       io.emit(`getNotification::${notif.receiver}`, notif);
     }
   }
+  result.forEach(pushNotification);
 
   return result;
 };
