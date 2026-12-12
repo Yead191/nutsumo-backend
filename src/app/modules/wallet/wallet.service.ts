@@ -776,7 +776,7 @@ const getDashboard = async (artisanId: string) => {
 
 /**
  * Earnings statement for a professional: for every paid booking, the job
- * amount, each deduction (VAT, NHIL, GETFund, platform fee), the net payout
+ * amount, each deduction (NHIL, GETFund, platform fee), the net payout
  * and where that payout is (escrow → approved → released to balance).
  */
 const getEarnings = async (

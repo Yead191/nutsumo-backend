@@ -96,7 +96,7 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
     },
     vatRate: {
       type: Number,
-      default: TAX_RATES.VAT,
+      default: 0, // Legacy: VAT is no longer charged; kept for old bookings.
       min: 0,
     },
     vatAmount: {
@@ -149,6 +149,9 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
       ref: 'ReferralReward',
       default: null,
     },
+    rewardPointsRedeemed: { type: Number, default: 0, min: 0 },
+    rewardDiscount: { type: Number, default: 0, min: 0 },
+    rewardPointsEarned: { type: Number, default: 0, min: 0 },
     platformServiceFeeRate: {
       type: Number,
       default: TAX_RATES.PLATFORM,

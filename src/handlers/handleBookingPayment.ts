@@ -19,6 +19,7 @@ import { emailHelper } from '../helpers/emailHelper';
 import { emailTemplate } from '../shared/emailTemplate';
 import { kafkaProducer } from '../tools/kafka/kafka-producers/kafka.producer';
 import { logger } from '../shared/logger';
+import { RewardServices } from '../app/modules/reward/reward.service';
 
 export const handleBookingPayment = async (
   checkoutSession: Stripe.Checkout.Session,
@@ -166,6 +167,21 @@ export const handleBookingPayment = async (
     logger.info(
       `[BookingPayment] Successfully processed Escrow payment for Booking #${booking.bookingNumber}`,
     );
+
+    // Nutsumo Rewards: if the customer paid an older checkout at the full price
+    // while points were held for a discounted one, give those points back.
+    if ((booking.rewardPointsRedeemed || 0) > 0 && amountReceived >= booking.totalAmount - 0.01) {
+      try {
+        await RewardServices.releaseForBooking(
+          booking as any,
+          String(booking.customer),
+          `Booking #${booking.bookingNumber} was paid in full: points returned`,
+        );
+        await booking.save();
+      } catch (rewardErr: any) {
+        logger.warn(`[Rewards] Could not return held points: ${rewardErr?.message || rewardErr}`);
+      }
+    }
 
     // 6. Fetch details for Notifications and Emails
     const [customer, artisan, job] = await Promise.all([

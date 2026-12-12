@@ -9,6 +9,7 @@ import {
   IPayoutSettings,
   IPlatformSettings,
   IReferralRewardSettings,
+  IRewardSettings,
 } from './settings.interface';
 
 export const DEFAULT_PAYOUT_SETTINGS: IPayoutSettings = {
@@ -30,6 +31,28 @@ export const DEFAULT_REFERRAL_SETTINGS: IReferralRewardSettings = {
   monthlyReferralLimit: 0,
 };
 
+export const DEFAULT_REWARD_SETTINGS: IRewardSettings = {
+  enabled: true,
+  pointsPerCedi: 1,
+  pointValue: 0.01,
+  minRedeemPoints: 500,
+  maxRedeemPercent: 10,
+  welcomeBonusPoints: 100,
+  silverThreshold: 1000,
+  goldThreshold: 5000,
+  silverMultiplier: 1.25,
+  goldMultiplier: 1.5,
+};
+
+const rewardsWithDefaults = (stored?: Partial<IRewardSettings> | null): IRewardSettings => {
+  const out: any = { ...DEFAULT_REWARD_SETTINGS };
+  for (const key of Object.keys(DEFAULT_REWARD_SETTINGS)) {
+    const v = (stored as any)?.[key];
+    if (v !== undefined && v !== null) out[key] = v;
+  }
+  return out;
+};
+
 /** Older documents may still hold the previous referral fields: keep only the current ones. */
 const referralWithDefaults = (stored?: Partial<IReferralRewardSettings> | null): IReferralRewardSettings => {
   const out: any = { ...DEFAULT_REFERRAL_SETTINGS };
@@ -41,6 +64,12 @@ const referralWithDefaults = (stored?: Partial<IReferralRewardSettings> | null):
 };
 import { DEFAULT_FEE_RATE_SET, IFeeRates } from '../booking/booking.constants';
 import { logger } from '../../../shared/logger';
+
+/** Older settings documents may still store a VAT rate: it is never used or shown. */
+const feesWithoutVat = (fees: any): IFeeSettings => {
+  const { vatRate: _vat, ...rest } = fees || {};
+  return { ...DEFAULT_FEE_RATE_SET, ...rest };
+};
 
 /** Settings change rarely; a short cache avoids a DB read on every booking. */
 const CACHE_MS = 60 * 1000;
@@ -57,6 +86,7 @@ const loadSettings = async (): Promise<IPlatformSettings> => {
     .lean();
   const value = doc as IPlatformSettings;
   value.referral = referralWithDefaults(value.referral);
+  value.rewards = rewardsWithDefaults(value.rewards);
   cache = { value, at: Date.now() };
   return cache.value;
 };
@@ -66,7 +96,6 @@ const getFeeRates = async (): Promise<IFeeRates> => {
   try {
     const { fees } = await loadSettings();
     return {
-      vatRate: fees?.vatRate ?? DEFAULT_FEE_RATE_SET.vatRate,
       nhilRate: fees?.nhilRate ?? DEFAULT_FEE_RATE_SET.nhilRate,
       getFundRate: fees?.getFundRate ?? DEFAULT_FEE_RATE_SET.getFundRate,
       platformFeeRate: fees?.platformFeeRate ?? DEFAULT_FEE_RATE_SET.platformFeeRate,
@@ -111,11 +140,22 @@ const getReferralSettings = async (): Promise<IReferralRewardSettings> => {
   }
 };
 
+/** Nutsumo Rewards terms in force now (defaults if the DB is unreachable). */
+const getRewardSettings = async (): Promise<IRewardSettings> => {
+  try {
+    const { rewards } = await loadSettings();
+    return rewardsWithDefaults(rewards);
+  } catch {
+    return { ...DEFAULT_REWARD_SETTINGS };
+  }
+};
+
 /** What anyone may see: fee rates and what a referral is worth. */
 const getPublicSettings = async () => {
   const settings = await loadSettings();
-  const { fees, referral } = settings;
-  const taxRate = fees.vatRate + fees.nhilRate + fees.getFundRate;
+  const { referral } = settings;
+  const fees = feesWithoutVat(settings.fees);
+  const taxRate = fees.nhilRate + fees.getFundRate;
   return {
     fees: {
       ...fees,
@@ -136,6 +176,7 @@ const getPublicSettings = async () => {
     },
     payouts: { ...DEFAULT_PAYOUT_SETTINGS, ...(settings.payouts || {}) },
     payments: { checkoutCurrency: settings.payments?.checkoutCurrency || 'usd' },
+    rewards: rewardsWithDefaults(settings.rewards),
     updatedAt: settings.updatedAt,
   };
 };
@@ -150,9 +191,11 @@ const getAdminSettings = async () => {
   // Groups added later may be missing on older documents: fill in defaults.
   return {
     ...doc,
+    fees: feesWithoutVat(doc.fees),
     referral: referralWithDefaults(doc.referral),
     payouts: { ...DEFAULT_PAYOUT_SETTINGS, ...(doc.payouts || {}) },
     payments: { checkoutCurrency: 'usd', ...(doc.payments || {}) },
+    rewards: rewardsWithDefaults(doc.rewards),
   };
 };
 
@@ -173,13 +216,16 @@ const updateSettings = async (
     referral?: Partial<IReferralRewardSettings>;
     payouts?: Partial<IPayoutSettings>;
     payments?: Partial<IPaymentSettings>;
+    rewards?: Partial<IRewardSettings>;
   },
 ) => {
   const current = await loadSettings();
+  // VAT is no longer part of the system: ignore it if an older client still sends it.
+  if (payload.fees) delete (payload.fees as any).vatRate;
   const set: Record<string, unknown> = {};
   const changes: Record<string, unknown> = {};
 
-  for (const group of ['fees', 'referral', 'payouts', 'payments'] as const) {
+  for (const group of ['fees', 'referral', 'payouts', 'payments', 'rewards'] as const) {
     const incoming = payload[group];
     if (!incoming) continue;
     const groupChanges = diff(current[group] as any, incoming as any);
@@ -193,7 +239,7 @@ const updateSettings = async (
 
   const merged = { ...current.fees, ...(payload.fees || {}) };
   const totalDeduction =
-    merged.vatRate + merged.nhilRate + merged.getFundRate + merged.platformFeeRate;
+    merged.nhilRate + merged.getFundRate + merged.platformFeeRate;
   if (totalDeduction >= 100) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Taxes plus the platform fee must total less than 100%.');
   }
@@ -206,6 +252,13 @@ const updateSettings = async (
       StatusCodes.BAD_REQUEST,
       `The referrer and new-user rewards together (${referral.referrerRewardPercent + referral.refereeRewardPercent}%) exceed the ${referral.maxCombinedPercent}% cap.`,
     );
+  }
+  const rewards = { ...rewardsWithDefaults(current.rewards), ...(payload.rewards || {}) };
+  if (rewards.goldThreshold <= rewards.silverThreshold) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'The Gold tier must need more lifetime points than Silver.');
+  }
+  if (rewards.goldMultiplier < rewards.silverMultiplier) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'The Gold multiplier must be at least the Silver multiplier.');
   }
   const payouts = { ...DEFAULT_PAYOUT_SETTINGS, ...(current.payouts || {}), ...(payload.payouts || {}) };
   if (payouts.maximumWithdrawal > 0 && payouts.maximumWithdrawal < payouts.minimumWithdrawal) {
@@ -235,6 +288,7 @@ const updateSettings = async (
 
 export const SettingsServices = {
   getFeeRates,
+  getRewardSettings,
   getPayoutSettings,
   withdrawalFeeFor,
   getCheckoutCurrency,

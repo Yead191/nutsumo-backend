@@ -310,10 +310,15 @@ export const bookingPayoutReleasedArtisanEmail = (
           <td style="font-weight: 600; border-bottom: 1px solid #e2e8f0; padding-left: 20px;">Gross Booking Amount:</td>
           <td style="border-bottom: 1px solid #e2e8f0;">$${Number(values.totalAmount).toFixed(2)}</td>
         </tr>
-        <tr>
-          <td style="font-weight: 600; border-bottom: 1px solid #e2e8f0; padding-left: 20px;">VAT (15%):</td>
-          <td style="color: #dc2626; border-bottom: 1px solid #e2e8f0;">-$${Number(values.vatAmount ?? ((values.totalAmount * 15) / 100)).toFixed(2)}</td>
-        </tr>
+        ${
+          // Legacy bookings only: VAT is no longer charged.
+          Number(values.vatAmount) > 0
+            ? `<tr>
+          <td style="font-weight: 600; border-bottom: 1px solid #e2e8f0; padding-left: 20px;">VAT:</td>
+          <td style="color: #dc2626; border-bottom: 1px solid #e2e8f0;">-$${Number(values.vatAmount).toFixed(2)}</td>
+        </tr>`
+            : ''
+        }
         <tr>
           <td style="font-weight: 600; border-bottom: 1px solid #e2e8f0; padding-left: 20px;">NHIL (2.5%):</td>
           <td style="color: #dc2626; border-bottom: 1px solid #e2e8f0;">-$${Number(values.nhilAmount ?? ((values.totalAmount * 2.5) / 100)).toFixed(2)}</td>

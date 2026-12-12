@@ -2,7 +2,6 @@ import { Model, Types } from 'mongoose';
 
 /** Percentages (0–100) applied to a booking's job amount. */
 export interface IFeeSettings {
-  vatRate: number;
   nhilRate: number;
   getFundRate: number;
   platformFeeRate: number;
@@ -46,6 +45,31 @@ export interface IPayoutSettings {
   withdrawalFeeRate: number;
 }
 
+/**
+ * Nutsumo Rewards: the customer loyalty programme. Customers earn points on
+ * every completed, paid booking and spend them as a discount on a later one.
+ * Discounts are paid by Nutsumo; the professional's payout never changes.
+ */
+export interface IRewardSettings {
+  enabled: boolean;
+  /** Points earned per GH₵1 of a completed booking (before the tier multiplier). */
+  pointsPerCedi: number;
+  /** What one point is worth at checkout, in GH₵. */
+  pointValue: number;
+  /** Smallest number of points that can be spent at once. */
+  minRedeemPoints: number;
+  /** Points can cover at most this % of a booking. */
+  maxRedeemPercent: number;
+  /** One-off points for joining the programme (first visit to Rewards). 0 = none. */
+  welcomeBonusPoints: number;
+  /** Lifetime points needed for Silver and Gold. */
+  silverThreshold: number;
+  goldThreshold: number;
+  /** Earning multipliers per tier (Bronze is always 1). */
+  silverMultiplier: number;
+  goldMultiplier: number;
+}
+
 export type CheckoutCurrency = 'usd' | 'ghs';
 
 /** How customers are charged at checkout. */
@@ -60,6 +84,7 @@ export interface IPlatformSettings {
   referral: IReferralRewardSettings;
   payouts: IPayoutSettings;
   payments: IPaymentSettings;
+  rewards: IRewardSettings;
   updatedBy?: Types.ObjectId | null;
   changeLog?: Array<{
     changedBy?: Types.ObjectId | null;

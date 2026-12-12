@@ -30,7 +30,7 @@ export const BOOKING_PAYOUT_STATUSES = {
  * booking that already exists.
  */
 export const DEFAULT_FEE_RATES = {
-  VAT: 15,
+  // VAT is no longer charged on Nutsumo bookings.
   NHIL: 2.5,
   GET_FUND_LEVY: 2.5,
   PLATFORM: 2.5,
@@ -40,33 +40,28 @@ export const DEFAULT_FEE_RATES = {
 export const TAX_RATES = DEFAULT_FEE_RATES;
 
 export const DEFAULT_PLATFORM_COMMISSION_PERCENTAGE =
-  DEFAULT_FEE_RATES.VAT +
   DEFAULT_FEE_RATES.NHIL +
   DEFAULT_FEE_RATES.GET_FUND_LEVY +
   DEFAULT_FEE_RATES.PLATFORM;
 
 export interface IFeeRates {
-  vatRate: number;
   nhilRate: number;
   getFundRate: number;
   platformFeeRate: number;
 }
 
 export const DEFAULT_FEE_RATE_SET: IFeeRates = {
-  vatRate: DEFAULT_FEE_RATES.VAT,
   nhilRate: DEFAULT_FEE_RATES.NHIL,
   getFundRate: DEFAULT_FEE_RATES.GET_FUND_LEVY,
   platformFeeRate: DEFAULT_FEE_RATES.PLATFORM,
 };
 
 export interface IPlatformFeeBreakdown {
-  vatRate: number;
-  vatAmount: number;
   nhilRate: number;
   nhilAmount: number;
   getFundLevyRate: number;
   getFundLevyAmount: number;
-  /** Taxes only (VAT + NHIL + GETFund), kept apart from the platform fee. */
+  /** Taxes only (NHIL + GETFund), kept apart from the platform fee. */
   statutoryLevyRate: number;
   statutoryLevyAmount: number;
   platformServiceFeeRate: number;
@@ -89,21 +84,16 @@ export const calculatePlatformFees = (
   rates: IFeeRates = DEFAULT_FEE_RATE_SET,
 ): IPlatformFeeBreakdown => {
   const safeAmount = Number(amount) || 0;
-  const vatAmount = money((safeAmount * rates.vatRate) / 100);
   const nhilAmount = money((safeAmount * rates.nhilRate) / 100);
   const getFundLevyAmount = money((safeAmount * rates.getFundRate) / 100);
-  const statutoryLevyAmount = money(vatAmount + nhilAmount + getFundLevyAmount);
+  const statutoryLevyAmount = money(nhilAmount + getFundLevyAmount);
   const platformServiceFeeAmount = money(
     (safeAmount * rates.platformFeeRate) / 100,
   );
   const platformFee = money(statutoryLevyAmount + platformServiceFeeAmount);
-  const statutoryLevyRate = money(
-    rates.vatRate + rates.nhilRate + rates.getFundRate,
-  );
+  const statutoryLevyRate = money(rates.nhilRate + rates.getFundRate);
 
   return {
-    vatRate: rates.vatRate,
-    vatAmount,
     nhilRate: rates.nhilRate,
     nhilAmount,
     getFundLevyRate: rates.getFundRate,

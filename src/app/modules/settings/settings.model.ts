@@ -11,7 +11,6 @@ const percent = (defaultValue: number) => ({
 
 const feeSchema = new Schema(
   {
-    vatRate: percent(DEFAULT_FEE_RATES.VAT),
     nhilRate: percent(DEFAULT_FEE_RATES.NHIL),
     getFundRate: percent(DEFAULT_FEE_RATES.GET_FUND_LEVY),
     platformFeeRate: percent(DEFAULT_FEE_RATES.PLATFORM),
@@ -57,6 +56,22 @@ const paymentSchema = new Schema(
   { _id: false },
 );
 
+const rewardSchema = new Schema(
+  {
+    enabled: { type: Boolean, default: true },
+    pointsPerCedi: { type: Number, default: 1, min: 0, max: 100 },
+    pointValue: { type: Number, default: 0.01, min: 0, max: 100 },
+    minRedeemPoints: { type: Number, default: 500, min: 0 },
+    maxRedeemPercent: percent(10),
+    welcomeBonusPoints: { type: Number, default: 100, min: 0 },
+    silverThreshold: { type: Number, default: 1000, min: 0 },
+    goldThreshold: { type: Number, default: 5000, min: 0 },
+    silverMultiplier: { type: Number, default: 1.25, min: 1, max: 10 },
+    goldMultiplier: { type: Number, default: 1.5, min: 1, max: 10 },
+  },
+  { _id: false },
+);
+
 const changeLogSchema = new Schema(
   {
     changedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
@@ -73,6 +88,7 @@ const platformSettingsSchema = new Schema<IPlatformSettings, PlatformSettingsMod
     referral: { type: referralSchema, default: () => ({}) },
     payouts: { type: payoutSchema, default: () => ({}) },
     payments: { type: paymentSchema, default: () => ({}) },
+    rewards: { type: rewardSchema, default: () => ({}) },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     // Last 50 edits, newest first: who changed which financial rule and when.
     changeLog: { type: [changeLogSchema], default: [] },

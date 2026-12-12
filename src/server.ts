@@ -8,6 +8,7 @@ import { Server } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { redisClient } from './config/redis';
 import { seedSuperAdmin } from './DB/seedAdmin';
+import { removeVatFromOpenBookings } from './DB/removeVat';
 import { setupCluster } from './config/cluster/node.cluster';
 import cluster from 'cluster';
 import { loadConsumer } from './tools/kafka/kafka-consumers';
@@ -42,6 +43,7 @@ export async function main() {
 
     // Seed super admin
     await seedSuperAdmin();
+    await removeVatFromOpenBookings();
     loadConsumer(); // if you  yse kafka
 
     // Start HTTP server

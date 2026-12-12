@@ -194,13 +194,12 @@ export const buildAssistantTools = (ctx: AssistantContext) => [
   betaTool({
     name: 'get_fees_and_rewards',
     description:
-      "Get Nutsumo's current fee rates (VAT, NHIL, GETFund levy, platform fee) and the referral reward terms. Rates are set by admins and can change, so call this whenever the user asks about fees, deductions, what a pro receives, or referral rewards.",
+      "Get Nutsumo's current fee rates (NHIL, GETFund levy, platform fee; there is no VAT), the referral reward terms and the Nutsumo Rewards loyalty programme. Rates are set by admins and can change, so call this whenever the user asks about fees, deductions, what a pro receives, or referral rewards.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: async () => {
       const settings = await SettingsServices.getPublicSettings();
       return JSON.stringify({
         feesPercentOfBookingAmount: {
-          vat: settings.fees.vatRate,
           nhil: settings.fees.nhilRate,
           getFundLevy: settings.fees.getFundRate,
           taxesTotal: settings.fees.taxRate,
@@ -210,6 +209,11 @@ export const buildAssistantTools = (ctx: AssistantContext) => [
         },
         whoPays: 'Deducted from the professional\'s payout. The customer pays the quoted amount.',
         referral: settings.referral,
+        nutsumoRewards: {
+          ...settings.rewards,
+          howItWorks:
+            'Customers earn pointsPerCedi points per GH₵1 of every completed, paid booking (times the tier multiplier: Bronze 1x, Silver silverMultiplier, Gold goldMultiplier, by lifetime points). At checkout, points can be turned into a discount worth pointValue GH₵ each, from minRedeemPoints up to maxRedeemPercent of the booking. Find it under Account > Nutsumo Rewards.',
+        },
       });
     },
   }),

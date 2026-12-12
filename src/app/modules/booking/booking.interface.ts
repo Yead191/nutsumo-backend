@@ -71,13 +71,13 @@ export interface IBooking {
   rateType: 'HOURLY' | 'DAILY' | 'FIXED';
 
   // Statutory Levies & Platform Fee Breakdown
-  vatRate: number;            // 15% (VAT)
+  vatRate: number;            // Legacy: always 0, VAT is no longer charged
   vatAmount: number;          // e.g. 15.00
   nhilRate: number;           // 2.5% (National Health Insurance Levy)
   nhilAmount: number;         // e.g. 2.50
   getFundLevyRate: number;    // 2.5% (Ghana Education Trust Fund Levy)
   getFundLevyAmount: number;  // e.g. 2.50
-  statutoryLevyRate?: number;       // VAT + NHIL + GETFund (taxes only)
+  statutoryLevyRate?: number;       // NHIL + GETFund (taxes only)
   statutoryLevyAmount?: number;
   platformServiceFeeRate: number;   // 2.5% Nutsumo platform fee
   platformServiceFeeAmount: number;
@@ -86,6 +86,11 @@ export interface IBooking {
   discountAmount?: number;
   amountPayable?: number | null;    // what the customer is charged = totalAmount - discountAmount
   referralReward?: Types.ObjectId | null;
+  // Nutsumo Rewards: points spent on this booking (discount = rewardDiscount, paid by Nutsumo)
+  rewardPointsRedeemed?: number;
+  rewardDiscount?: number;
+  // Points the customer earned when this booking was completed and paid out
+  rewardPointsEarned?: number;
 
   // Total withheld (statutory + platform fee) and artisan payout
   platformCommissionRate: number; // 22.5%

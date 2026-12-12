@@ -41,10 +41,11 @@ import {
 } from '../review/review.constants';
 import { DisputeDecision } from './booking.interface';
 import { SettingsServices } from '../settings/settings.service';
+import { RewardServices } from '../reward/reward.service';
 
 const money = (value: number) => Number((Number(value) || 0).toFixed(2));
 
-/** What the customer is charged: the job amount minus any referral discount. */
+/** What the customer is charged: the job amount minus any discount (Nutsumo Rewards points). */
 export const payableAmount = (booking: {
   totalAmount: number;
   amountPayable?: number | null;
@@ -68,6 +69,7 @@ const hideTrackingPoint = (booking: any) => {
 const createBookingCheckoutSession = async (
   bookingId: string,
   customerId: string,
+  options: { redeemPoints?: boolean } = {},
 ) => {
   const booking = await Booking.findById(bookingId).populate([
     { path: 'customer', select: 'name email phone' },
@@ -100,6 +102,10 @@ const createBookingCheckoutSession = async (
   const artisanUser = booking.artisan as any;
   const jobDoc = booking.job as any;
 
+  // Nutsumo Rewards: give back points an earlier checkout held, then spend
+  // points on this one if the customer asked to.
+  await RewardServices.applyToCheckout(booking as any, customerId, !!options.redeemPoints);
+
   const checkoutCurrency = await SettingsServices.getCheckoutCurrency();
   const line_items = [
     {
@@ -107,7 +113,9 @@ const createBookingCheckoutSession = async (
         currency: checkoutCurrency,
         product_data: {
           name: `Booking #${booking.bookingNumber} - ${jobDoc?.title || 'Service'}`,
-          description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${jobDoc?.title || 'Service'}"`,
+          description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${jobDoc?.title || 'Service'}"${
+            booking.rewardDiscount ? ` (Nutsumo Rewards: ${booking.rewardPointsRedeemed} points, -${Number(booking.rewardDiscount).toFixed(2)})` : ''
+          }`,
         },
         unit_amount: Math.round(payableAmount(booking) * 100),
       },
@@ -149,6 +157,9 @@ const createBookingCheckoutSession = async (
   return {
     checkoutUrl: session.url,
     sessionId: session.id,
+    amountPayable: payableAmount(booking),
+    rewardPointsRedeemed: booking.rewardPointsRedeemed || 0,
+    rewardDiscount: booking.rewardDiscount || 0,
   };
 };
 
@@ -815,7 +826,6 @@ const releaseBookingPayout = async (
         bookingNumber: booking.bookingNumber,
         artisanId: String(booking.artisan),
         netPayoutAmount: booking.artisanPayoutAmount,
-        vatAmount: booking.vatAmount,
         nhilAmount: booking.nhilAmount,
         getFundLevyAmount: booking.getFundLevyAmount,
         platformFee: booking.platformFee,
@@ -837,6 +847,14 @@ const releaseBookingPayout = async (
     platformServiceFeeAmount: booking.platformServiceFeeAmount,
     platformServiceFeeRate: booking.platformServiceFeeRate,
     paymentStatus: booking.paymentStatus,
+  });
+
+  // Nutsumo Rewards: the customer earns points for a completed, paid job.
+  await RewardServices.earnForBooking({
+    _id: booking._id,
+    customer: booking.customer,
+    totalAmount: booking.totalAmount,
+    bookingNumber: booking.bookingNumber,
   });
 
   // In-App Notification to Artisan
@@ -1165,6 +1183,8 @@ const resolveDispute = async (
     await Job.findByIdAndUpdate(booking.job, { status: JOB_STATUSES.CANCELLED });
     // Any referral reward this booking produced is taken back.
     await ReferralRewardServices.onBookingRefunded(booking._id as Types.ObjectId);
+    // Points spent on it come back; points it earned are taken back.
+    await RewardServices.onBookingRefunded(booking as any);
     customerMessage = wasPaid
       ? `Nutsumo resolved the dispute on Booking #${booking.bookingNumber} with a refund of GH₵ ${refundAmount.toFixed(2)}.`
       : `Nutsumo closed the dispute on Booking #${booking.bookingNumber} and cancelled the booking.`;
@@ -1235,9 +1255,9 @@ const getFinancialOverview = async (query: { days?: string | number }) => {
       { $subtract: ['$totalAmount', { $ifNull: ['$discountAmount', 0] }] },
     ],
   };
+  // VAT is no longer charged; old bookings that had it are reported apart as legacyVat.
   const taxes = {
     $add: [
-      { $ifNull: ['$vatAmount', 0] },
       { $ifNull: ['$nhilAmount', 0] },
       { $ifNull: ['$getFundLevyAmount', 0] },
     ],
@@ -1246,12 +1266,13 @@ const getFinancialOverview = async (query: { days?: string | number }) => {
     bookings: { $sum: 1 },
     jobValue: { $sum: '$totalAmount' },
     collected: { $sum: collected },
-    vat: { $sum: { $ifNull: ['$vatAmount', 0] } },
+    legacyVat: { $sum: { $ifNull: ['$vatAmount', 0] } },
     nhil: { $sum: { $ifNull: ['$nhilAmount', 0] } },
     getFund: { $sum: { $ifNull: ['$getFundLevyAmount', 0] } },
     taxes: { $sum: taxes },
     platformFees: { $sum: { $ifNull: ['$platformServiceFeeAmount', 0] } },
     discounts: { $sum: { $ifNull: ['$discountAmount', 0] } },
+    rewardDiscounts: { $sum: { $ifNull: ['$rewardDiscount', 0] } },
     artisanNet: { $sum: { $ifNull: ['$artisanPayoutAmount', 0] } },
   };
 
@@ -1310,13 +1331,16 @@ const getFinancialOverview = async (query: { days?: string | number }) => {
       jobValue: money(r.jobValue),
       collected: money(r.collected),
       taxes: {
-        vat: money(r.vat),
         nhil: money(r.nhil),
         getFund: money(r.getFund),
         total: money(r.taxes),
       },
+      /** VAT withheld on bookings made before VAT was removed (0 for new bookings). */
+      legacyVat: money(r.legacyVat),
       platformFees,
+      /** All customer discounts Nutsumo covered (Nutsumo Rewards points included). */
       referralDiscounts: discounts,
+      rewardDiscounts: money(r.rewardDiscounts),
       platformNetEarnings: money(platformFees - discounts),
       artisanNet: money(r.artisanNet),
     };

@@ -7,6 +7,7 @@ const updateSettingsZodSchema = z.object({
     .object({
       fees: z
         .object({
+          // Ignored: VAT was removed. Still accepted so older admin clients don't break.
           vatRate: rate.optional(),
           nhilRate: rate.optional(),
           getFundRate: rate.optional(),
@@ -41,6 +42,21 @@ const updateSettingsZodSchema = z.object({
       payments: z
         .object({
           checkoutCurrency: z.enum(['usd', 'ghs']).optional(),
+        })
+        .strict()
+        .optional(),
+      rewards: z
+        .object({
+          enabled: z.boolean().optional(),
+          pointsPerCedi: z.coerce.number().min(0).max(100).optional(),
+          pointValue: z.coerce.number().min(0).max(100).optional(),
+          minRedeemPoints: z.coerce.number().int().min(0).max(10_000_000).optional(),
+          maxRedeemPercent: rate.optional(),
+          welcomeBonusPoints: z.coerce.number().int().min(0).max(1_000_000).optional(),
+          silverThreshold: z.coerce.number().int().min(0).max(100_000_000).optional(),
+          goldThreshold: z.coerce.number().int().min(0).max(100_000_000).optional(),
+          silverMultiplier: z.coerce.number().min(1).max(10).optional(),
+          goldMultiplier: z.coerce.number().min(1).max(10).optional(),
         })
         .strict()
         .optional(),

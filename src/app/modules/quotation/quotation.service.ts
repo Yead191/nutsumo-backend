@@ -568,7 +568,7 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
       }
     }
 
-    // 6. Create Booking record with Statutory Tax Breakdown (VAT, NHIL, GETFund) & Artisan Payout
+    // 6. Create Booking record with Statutory Levy Breakdown (NHIL, GETFund) & Artisan Payout
     const bookingNumber = generateBookingNumber();
     // Rates come from admin settings and are frozen onto the booking.
     const fees = calculatePlatformFees(
@@ -586,8 +586,8 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
       artisan: quotation.artisan,
       totalAmount: quotation.proposedAmount,
       rateType: quotation.rateType,
-      vatRate: fees.vatRate,
-      vatAmount: fees.vatAmount,
+      vatRate: 0,
+      vatAmount: 0,
       nhilRate: fees.nhilRate,
       nhilAmount: fees.nhilAmount,
       getFundLevyRate: fees.getFundLevyRate,

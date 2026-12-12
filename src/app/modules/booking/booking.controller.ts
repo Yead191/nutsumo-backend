@@ -15,6 +15,7 @@ const createBookingCheckoutSession = catchAsync(
     const result = await BookingServices.createBookingCheckoutSession(
       bookingId,
       customerId,
+      { redeemPoints: req.body?.redeemPoints === true || req.body?.redeemPoints === 'true' },
     );
 
     return sendResponse(res, {
