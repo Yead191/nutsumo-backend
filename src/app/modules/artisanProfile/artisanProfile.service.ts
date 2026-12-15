@@ -11,6 +11,7 @@ import {
 } from './artisanSearch.sync';
 import { ArtisanService } from '../artisanService/artisanService.model';
 import { Service } from '../service/service.model';
+import { Category } from '../category/category.model';
 import { ElasticArtisanRank } from '../job-matching/elasticRank';
 
 const USER_POPULATE_FIELDS =
@@ -238,6 +239,22 @@ const updateArtisanProfileByAdmin = async (
 };
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Words too general to tie a trade to a category.
+const GENERIC_CATEGORY_WORDS = new Set([
+  'services', 'service', 'repair', 'repairs', 'installation', 'maintenance',
+  'general', 'professional', 'other', 'help', 'and', 'with',
+]);
+
+/** "Carpentry & Woodwork" -> /\b(carpe|woodw)/i, matching "Carpenter". */
+const categoryTradeRegex = (name?: string) => {
+  const stems = (name || '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(w => w.length >= 4 && !GENERIC_CATEGORY_WORDS.has(w))
+    .map(w => escapeRegex(w.slice(0, 5)));
+  return stems.length ? new RegExp(`\\b(${stems.join('|')})`, 'i') : null;
+};
 
 const searchTokens = (...parts: string[]) => {
   const tokens = parts
@@ -479,12 +496,16 @@ const discoverArtisans = async (query: Record<string, unknown>) => {
 
   const categoryId = String(query.category || '').trim();
   if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
-    const serviceIds = await Service.find({
-      category: categoryId,
-      isActive: true,
-    }).distinct('_id');
-    restrictTo(
-      await ArtisanService.distinct('artisan', {
+    const [serviceIds, category] = await Promise.all([
+      Service.find({ category: categoryId, isActive: true }).distinct('_id'),
+      Category.findById(categoryId).select('name').lean(),
+    ]);
+    // Many pros only fill in their trade ("Plumber") and add no catalog
+    // services, so a category also matches pros whose trade shares a word
+    // stem with its name ("Plumbing" -> "plumb").
+    const tradeRegex = categoryTradeRegex(category?.name);
+    const [byService, byTrade] = await Promise.all([
+      ArtisanService.distinct('artisan', {
         isActive: true,
         reviewStatus: { $ne: 'REJECTED' },
         $or: [
@@ -492,7 +513,9 @@ const discoverArtisans = async (query: Record<string, unknown>) => {
           ...(serviceIds.length ? [{ service: { $in: serviceIds } }] : []),
         ],
       }),
-    );
+      tradeRegex ? ArtisanProfile.distinct('user', { trade: tradeRegex }) : Promise.resolve([]),
+    ]);
+    restrictTo([...byService, ...byTrade]);
   }
 
   const rawServiceId = String(query.service || '').trim();
