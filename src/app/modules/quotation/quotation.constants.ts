@@ -8,6 +8,8 @@ export const QUOTATION_STATUSES = {
 export const QUOTATION_RATE_TYPES = {
   HOURLY: 'HOURLY',
   DAILY: 'DAILY',
+  WEEKLY: 'WEEKLY',
+  MONTHLY: 'MONTHLY',
   FIXED: 'FIXED',
 } as const;
 

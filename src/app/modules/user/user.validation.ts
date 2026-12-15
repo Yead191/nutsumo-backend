@@ -34,7 +34,7 @@ const updateUserZodSchema = z
         z.object({
           category: z.string({ required_error: 'Category is required' }),
           serviceName: z.string({ required_error: 'Service name is required' }),
-          rateType: z.enum(['hourly', 'daily']),
+          rateType: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'fixed']),
           rate: z.number().min(0),
           description: z.string().optional(),
         }),

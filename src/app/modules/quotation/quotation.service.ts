@@ -42,7 +42,7 @@ const submitQuotation = async (
   payload: {
     job: string;
     proposedAmount: number;
-    rateType: 'HOURLY' | 'DAILY' | 'FIXED';
+    rateType: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'FIXED';
     message: string;
     estimatedDuration?: string;
   },

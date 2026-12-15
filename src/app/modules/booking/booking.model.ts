@@ -91,7 +91,7 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
     },
     rateType: {
       type: String,
-      enum: ['HOURLY', 'DAILY', 'FIXED'],
+      enum: ['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'FIXED'],
       required: true,
     },
     vatRate: {

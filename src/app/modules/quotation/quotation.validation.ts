@@ -17,7 +17,7 @@ const createQuotationValidationSchema = z.object({
     rateType: z.enum(
       Object.values(QUOTATION_RATE_TYPES) as [string, ...string[]],
       {
-        required_error: 'Rate type is required (HOURLY, DAILY, or FIXED)',
+        required_error: 'Rate type is required (HOURLY, DAILY, WEEKLY, MONTHLY or FIXED)',
       },
     ),
     message: z

@@ -68,7 +68,7 @@ export interface IBooking {
   artisan: Types.ObjectId;
 
   totalAmount: number;
-  rateType: 'HOURLY' | 'DAILY' | 'FIXED';
+  rateType: 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'FIXED';
 
   // Statutory Levies & Platform Fee Breakdown
   vatRate: number;            // Legacy: always 0, VAT is no longer charged

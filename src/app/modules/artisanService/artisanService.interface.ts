@@ -2,7 +2,8 @@ import { Model, Types } from 'mongoose';
 import { IUser } from '../user/user.interface';
 import { IService } from '../service/service.interface';
 
-export type RateType = 'HOURLY' | 'DAILY';
+export const RATE_TYPES = ['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'FIXED'] as const;
+export type RateType = (typeof RATE_TYPES)[number];
 export type ArtisanServiceSource = 'CATALOG' | 'CUSTOM';
 export type ArtisanServiceReviewStatus =
   | 'APPROVED'

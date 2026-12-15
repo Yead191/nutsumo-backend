@@ -67,11 +67,20 @@ const getAllServices = async (
   user: JwtPayload,
   query: Record<string, any> = {},
 ) => {
-  const initQuery = [USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN].includes(
+  const isAdmin = [USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN].includes(
     user?.role,
-  )
+  );
+  // Everyone except admins sees only services whose category still exists
+  // and is active. A service left behind by a deleted category would show up
+  // with no category at all.
+  const initQuery: Record<string, unknown> = isAdmin
     ? {}
-    : { isActive: true };
+    : {
+        isActive: true,
+        category: {
+          $in: await Category.find({ isActive: true }).distinct('_id'),
+        },
+      };
 
   const qb = new QueryBuilder(Service.find(initQuery), query)
     .search(['name', 'description'])

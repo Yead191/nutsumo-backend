@@ -17,7 +17,7 @@ class QueryBuilder<T> {
           field =>
             ({
               [field]: {
-                $regex: this.query.searchTerm,
+                $regex: String(this.query.searchTerm).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
                 $options: 'i',
               },
             } as FilterQuery<T>)

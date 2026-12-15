@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RATE_TYPES } from './artisanService.interface';
 
 const createArtisanServiceZodSchema = z.object({
   body: z
@@ -10,8 +11,8 @@ const createArtisanServiceZodSchema = z.object({
       rateAmount: z
         .number({ required_error: 'Rate amount is required' })
         .positive('Rate amount must be greater than 0'),
-      rateType: z.enum(['HOURLY', 'DAILY'], {
-        required_error: 'Rate type must be HOURLY or DAILY',
+      rateType: z.enum(RATE_TYPES, {
+        required_error: 'Rate type must be HOURLY, DAILY, WEEKLY, MONTHLY or FIXED',
       }),
       description: z.string().optional(),
       isActive: z.boolean().optional(),
@@ -25,7 +26,7 @@ const updateArtisanServiceZodSchema = z.object({
   body: z.object({
     customName: z.string().trim().min(3).max(80).optional(),
     rateAmount: z.number().positive('Rate amount must be greater than 0').optional(),
-    rateType: z.enum(['HOURLY', 'DAILY']).optional(),
+    rateType: z.enum(RATE_TYPES).optional(),
     description: z.string().optional(),
     isActive: z.boolean().optional(),
   }),

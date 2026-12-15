@@ -1,6 +1,6 @@
 import { Schema, model } from 'mongoose';
 import { logger } from '../../../shared/logger';
-import { IArtisanService, ArtisanServiceModel } from './artisanService.interface';
+import { IArtisanService, ArtisanServiceModel, RATE_TYPES } from './artisanService.interface';
 
 const artisanServiceSchema = new Schema<IArtisanService, ArtisanServiceModel>(
   {
@@ -64,8 +64,8 @@ const artisanServiceSchema = new Schema<IArtisanService, ArtisanServiceModel>(
     rateType: {
       type: String,
       enum: {
-        values: ['HOURLY', 'DAILY'],
-        message: '{VALUE} is not a valid rate type. Must be HOURLY or DAILY',
+        values: [...RATE_TYPES],
+        message: '{VALUE} is not a valid rate type. Must be HOURLY, DAILY, WEEKLY, MONTHLY or FIXED',
       },
       required: true,
     },

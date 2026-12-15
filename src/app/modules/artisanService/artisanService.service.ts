@@ -1,7 +1,7 @@
 import { StatusCodes } from 'http-status-codes';
 import mongoose from 'mongoose';
 import ApiError from '../../../errors/ApiError';
-import { IArtisanService } from './artisanService.interface';
+import { IArtisanService, RateType } from './artisanService.interface';
 import { ArtisanService } from './artisanService.model';
 import { Service } from '../service/service.model';
 import { Category } from '../category/category.model';
@@ -30,7 +30,7 @@ const createArtisanService = async (
     customName?: string;
     proposedCategory?: string;
     rateAmount: number;
-    rateType: 'HOURLY' | 'DAILY';
+    rateType: RateType;
     isActive?: boolean;
     description?: string;
   },
@@ -61,7 +61,7 @@ const createCatalogSelection = async (
   payload: {
     service: string;
     rateAmount: number;
-    rateType: 'HOURLY' | 'DAILY';
+    rateType: RateType;
     isActive?: boolean;
     description?: string;
   },
@@ -147,7 +147,7 @@ const createCustomService = async (
     customName: string;
     proposedCategory?: string;
     rateAmount: number;
-    rateType: 'HOURLY' | 'DAILY';
+    rateType: RateType;
     isActive?: boolean;
     description?: string;
   },
@@ -373,7 +373,7 @@ const updateArtisanService = async (
   userRole: string,
   payload: {
     rateAmount?: number;
-    rateType?: 'HOURLY' | 'DAILY';
+    rateType?: RateType;
     isActive?: boolean;
     description?: string;
     customName?: string;
@@ -491,7 +491,7 @@ const updateArtisanService = async (
         setObj['services.$.rate'] = payload.rateAmount;
       if (payload.rateType !== undefined)
         setObj['services.$.rateType'] =
-          payload.rateType === 'DAILY' ? 'daily' : 'hourly';
+          payload.rateType.toLowerCase();
       if (payload.description !== undefined)
         setObj['services.$.description'] = payload.description;
       await User.updateOne(
