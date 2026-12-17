@@ -207,6 +207,14 @@ const createVisit = async (plan: any, scheduledFor: Date, occurrenceNumber: numb
       booking._id,
       `/account/bookings/${booking._id}`,
     );
+  } else if (plan.frequency === 'ONCE') {
+    await notify(
+      plan.customer,
+      'Booked again!',
+      `Your pro confirmed "${plan.title}" on ${when}. Pay securely in Nutsumo to lock it in.`,
+      booking._id,
+      `/account/bookings/${booking._id}`,
+    );
   } else {
     await notify(
       plan.customer,
@@ -235,11 +243,16 @@ const createVisit = async (plan: any, scheduledFor: Date, occurrenceNumber: numb
  * Takes the plan's next visit (only one worker can win, because nextRunAt
  * must still hold the value we read) and books it.
  */
-const bookNextVisit = async (planId: Types.ObjectId | string) => {
+const bookNextVisit = async (
+  planId: Types.ObjectId | string,
+  options: { now?: boolean } = {},
+) => {
   const plan = await RecurringPlan.findById(planId);
   if (!plan || plan.status !== RECURRING_PLAN_STATUSES.ACTIVE || !plan.nextRunAt) return null;
 
   const due = plan.nextRunAt;
+  // The scheduler only books visits inside the lead time; accepting a plan books the first one now.
+  if (!options.now && due.getTime() > Date.now() + RECURRING_LEAD_TIME_MS) return null;
   if (plan.endDate && due.getTime() > new Date(plan.endDate).getTime() + DAY - 1) {
     await RecurringPlan.updateOne(
       { _id: plan._id, status: RECURRING_PLAN_STATUSES.ACTIVE },
@@ -265,6 +278,21 @@ const bookNextVisit = async (planId: Types.ObjectId | string) => {
     { new: true },
   );
   if (!claimed) return null;
+
+  // A visit whose date passed without payment is dropped, so unpaid visits don't pile up.
+  const stale = await Booking.find({
+    recurringPlan: plan._id,
+    status: BOOKING_STATUSES.AWAITING_PAYMENT,
+    paymentStatus: BOOKING_PAYMENT_STATUSES.UNPAID,
+    scheduledFor: { $lt: new Date(Date.now() - DAY) },
+  }).select('_id job');
+  if (stale.length) {
+    await Booking.updateMany(
+      { _id: { $in: stale.map(b => b._id) } },
+      { $set: { status: BOOKING_STATUSES.CANCELLED, cancellationReason: 'Not paid before the visit date', cancelledAt: new Date() } },
+    );
+    await Job.updateMany({ _id: { $in: stale.map(b => b.job) } }, { $set: { status: JOB_STATUSES.CANCELLED } });
+  }
 
   try {
     return await createVisit(claimed, due, claimed.occurrences);
@@ -420,6 +448,8 @@ const startPlanFromJobBooking = async (booking: any) => {
     rule,
   );
   let next = nextOccurrence(first, rule);
+  // Paid after the schedule moved on: continue from the next date still ahead.
+  if (next && next.getTime() < Date.now()) next = firstOccurrenceAfter(next, new Date(Date.now() + DAY), rule);
   if (next && rec.endDate && next.getTime() > new Date(rec.endDate).getTime() + DAY - 1) next = null;
 
   const plan = await RecurringPlan.create({
@@ -530,9 +560,7 @@ const getPlan = async (planId: string, userId: string, role: string) => {
   ) {
     throw new ApiError(StatusCodes.FORBIDDEN, 'You are not part of this plan');
   }
-  const visits = await Booking.find({
-    $or: [{ recurringPlan: plan._id }, ...(plan.originBooking ? [{ _id: plan.originBooking }] : [])],
-  })
+  const visits = await Booking.find({ recurringPlan: plan._id })
     .select('bookingNumber status paymentStatus paymentSource scheduledFor occurrenceNumber totalAmount amountPayable paidAt createdAt job')
     .sort({ createdAt: -1 })
     .limit(60)
@@ -581,18 +609,19 @@ const respond = async (planId: string, artisanId: string, accept: boolean, reaso
   plan.respondedAt = new Date();
   await plan.save();
 
-  await notify(
-    plan.customer,
-    plan.frequency === 'ONCE' ? 'Booked again!' : 'Recurring plan accepted',
-    plan.frequency === 'ONCE'
-      ? `${artisan?.name || 'Your pro'} accepted "${plan.title}". Pay securely in Nutsumo to confirm.`
-      : `${artisan?.name || 'Your pro'} accepted "${plan.title}" ${scheduleLabel(plan)}. Your first visit is booked.`,
-    plan._id!,
-    planPath(plan._id),
-  );
+  // One-off "Book again" requests get a single "Booked again!" message from createVisit.
+  if (plan.frequency !== 'ONCE') {
+    await notify(
+      plan.customer,
+      'Recurring plan accepted',
+      `${artisan?.name || 'Your pro'} accepted "${plan.title}" ${scheduleLabel(plan)}. Your first visit is booked.`,
+      plan._id!,
+      planPath(plan._id),
+    );
+  }
 
   // The first visit is booked now so the customer can pay for it right away.
-  await bookNextVisit(plan._id!);
+  await bookNextVisit(plan._id!, { now: true });
   return RecurringPlan.findById(plan._id);
 };
 

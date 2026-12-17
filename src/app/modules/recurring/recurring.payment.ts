@@ -94,7 +94,6 @@ export const createCardSetupSession = async (userId: string) => {
     mode: 'setup',
     customer,
     payment_method_types: ['card'],
-    currency: await SettingsServices.getCheckoutCurrency(),
     success_url: `${config.frontend_url}/payment/success?type=card&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${config.frontend_url}/payment/cancel?type=card`,
     metadata: { type: 'SAVE_CARD', userId },
