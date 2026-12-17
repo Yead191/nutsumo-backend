@@ -67,7 +67,29 @@ const removeCard = catchAsync(async (req: Request, res: Response) => {
   reply(res, 'Card removed', null);
 });
 
+const getAllAdmin = catchAsync(async (req: Request, res: Response) => {
+  const result = await RecurringServices.getAllPlansAdmin(req.query);
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Recurring plans retrieved',
+    data: { plans: result.plans, summary: result.summary },
+    pagination: result.pagination,
+  });
+});
+
+const getOneAdmin = catchAsync(async (req: Request, res: Response) => {
+  reply(res, 'Recurring plan retrieved', await RecurringServices.getPlanAdmin(req.params.id));
+});
+
+const cancelAdmin = catchAsync(async (req: Request, res: Response) => {
+  reply(res, 'Plan cancelled', await RecurringServices.cancelPlanAdmin(req.params.id, req.user.id, req.body?.reason));
+});
+
 export const RecurringController = {
+  getAllAdmin,
+  getOneAdmin,
+  cancelAdmin,
   rebook,
   getMyPlans,
   getPlan,

@@ -727,9 +727,14 @@ const reschedule = async (
   return plan;
 };
 
-const cancel = async (planId: string, userId: string, reason?: string) => {
+const cancel = async (
+  planId: string,
+  userId: string,
+  reason?: string,
+  options: { byAdmin?: boolean } = {},
+) => {
   const plan = await loadPlan(planId);
-  assertParty(plan, userId);
+  if (!options.byAdmin) assertParty(plan, userId);
   const closed: string[] = [
     RECURRING_PLAN_STATUSES.CANCELLED,
     RECURRING_PLAN_STATUSES.DECLINED,
@@ -761,6 +766,13 @@ const cancel = async (planId: string, userId: string, reason?: string) => {
       { _id: { $in: unpaid.map(b => b.job) } },
       { $set: { status: JOB_STATUSES.CANCELLED } },
     );
+  }
+
+  if (options.byAdmin) {
+    const message = `Nutsumo support cancelled "${plan.title}"${reason ? `: ${reason}` : ''}. No more visits will be booked. Visits already paid for are still protected.`;
+    await notify(plan.customer, 'Recurring plan cancelled', message, plan._id!, planPath(plan._id));
+    await notify(plan.artisan, 'Recurring plan cancelled', message, plan._id!, planPath(plan._id));
+    return plan;
   }
 
   const byCustomer = String(plan.customer) === userId;
@@ -836,6 +848,137 @@ const startScheduler = () => {
   setInterval(run, 15 * 60 * 1000).unref?.();
 };
 
+/* ------------------------------------------------------------------ */
+/* Admin                                                                */
+/* ------------------------------------------------------------------ */
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Every plan on the platform, with filters, paging and headline numbers. */
+const getAllPlansAdmin = async (query: Record<string, unknown>) => {
+  const page = Math.max(Number(query.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(query.limit) || 12, 1), 100);
+  const filter: Record<string, unknown> = {};
+
+  if (typeof query.status === 'string' && query.status) {
+    filter.status = { $in: query.status.split(',') };
+  }
+  if (typeof query.frequency === 'string' && query.frequency) {
+    filter.frequency = query.frequency;
+  }
+  if (query.autoPay === 'true' || query.autoPay === 'false') {
+    filter.autoPay = query.autoPay === 'true';
+  }
+  if (query.paymentIssue === 'true') {
+    filter.lastPaymentError = { $nin: [null, ''] };
+  }
+  const term = typeof query.searchTerm === 'string' ? query.searchTerm.trim().slice(0, 80) : '';
+  if (term) {
+    const regex = new RegExp(escapeRegex(term), 'i');
+    const people = await User.find({ $or: [{ name: regex }, { email: regex }] })
+      .select('_id')
+      .limit(200)
+      .lean();
+    const ids = people.map(p => p._id);
+    filter.$or = [
+      { title: regex },
+      { location: regex },
+      { customer: { $in: ids } },
+      { artisan: { $in: ids } },
+    ];
+  }
+
+  const [plans, total, byStatus, money, issues] = await Promise.all([
+    RecurringPlan.find(filter)
+      .sort({ updatedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate('customer', 'name email phone image')
+      .populate('artisan', 'name email phone image')
+      .populate('category', 'name')
+      .populate('lastBooking', 'bookingNumber status paymentStatus scheduledFor occurrenceNumber')
+      .lean(),
+    RecurringPlan.countDocuments(filter),
+    RecurringPlan.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+    Booking.aggregate([
+      {
+        $match: {
+          recurringPlan: { $ne: null },
+          paymentStatus: {
+            $in: [BOOKING_PAYMENT_STATUSES.ESCROW_HELD, BOOKING_PAYMENT_STATUSES.PAID],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          visits: { $sum: 1 },
+          collected: { $sum: { $ifNull: ['$amountPayable', '$totalAmount'] } },
+          platformFees: { $sum: { $ifNull: ['$platformServiceFeeAmount', 0] } },
+          autoPaid: {
+            $sum: { $cond: [{ $eq: ['$paymentSource', 'AUTO'] }, 1, 0] },
+          },
+        },
+      },
+    ]),
+    RecurringPlan.countDocuments({
+      status: { $in: [RECURRING_PLAN_STATUSES.ACTIVE, RECURRING_PLAN_STATUSES.PAUSED] },
+      lastPaymentError: { $nin: [null, ''] },
+    }),
+  ]);
+
+  const statusCounts: Record<string, number> = {};
+  byStatus.forEach((row: { _id: string; count: number }) => {
+    statusCounts[row._id] = row.count;
+  });
+  const totals = money[0] || { visits: 0, collected: 0, platformFees: 0, autoPaid: 0 };
+
+  return {
+    plans,
+    pagination: { page, limit, total, totalPage: Math.ceil(total / limit) },
+    summary: {
+      total: Object.values(statusCounts).reduce((a, b) => a + b, 0),
+      byStatus: statusCounts,
+      paidVisits: totals.visits,
+      autoPaidVisits: totals.autoPaid,
+      collected: Number(Number(totals.collected || 0).toFixed(2)),
+      platformFees: Number(Number(totals.platformFees || 0).toFixed(2)),
+      paymentIssues: issues,
+    },
+  };
+};
+
+/** One plan with every visit, for the admin dashboard. */
+const getPlanAdmin = async (planId: string) => {
+  if (!Types.ObjectId.isValid(planId)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid plan id');
+  }
+  const plan: any = await RecurringPlan.findById(planId)
+    .populate('customer', 'name email phone image')
+    .populate('artisan', 'name email phone image')
+    .populate('category', 'name')
+    .populate('service', 'name')
+    .populate('cancelledBy', 'name role')
+    .lean();
+  if (!plan) throw new ApiError(StatusCodes.NOT_FOUND, 'Recurring plan not found');
+
+  const [visits, card] = await Promise.all([
+    Booking.find({ recurringPlan: plan._id })
+      .select(
+        'bookingNumber status paymentStatus payoutStatus paymentSource scheduledFor occurrenceNumber totalAmount amountPayable platformServiceFeeAmount artisanPayoutAmount paidAt createdAt job',
+      )
+      .populate('job', 'title status')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean(),
+    RecurringPayments.getSavedCard(String(plan.customer?._id)),
+  ]);
+  return { ...plan, visits, savedCard: card };
+};
+
+const cancelPlanAdmin = (planId: string, adminId: string, reason?: string) =>
+  cancel(planId, adminId, reason, { byAdmin: true });
+
 export const RecurringServices = {
   createFromBooking,
   startPlanFromJobBooking,
@@ -852,4 +995,7 @@ export const RecurringServices = {
   runDue,
   startScheduler,
   bookNextVisit,
+  getAllPlansAdmin,
+  getPlanAdmin,
+  cancelPlanAdmin,
 };

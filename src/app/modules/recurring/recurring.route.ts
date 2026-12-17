@@ -18,6 +18,12 @@ router.post('/payment-method/verify', customer, validateRequest(RecurringValidat
 // Book again / start a recurring plan from a past booking
 router.post('/rebook', customer, validateRequest(RecurringValidation.rebook), RecurringController.rebook);
 
+// Admin dashboard
+const admin = auth(USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN);
+router.get('/admin/all', admin, RecurringController.getAllAdmin);
+router.get('/admin/:id', admin, RecurringController.getOneAdmin);
+router.patch('/admin/:id/cancel', admin, validateRequest(RecurringValidation.cancel), RecurringController.cancelAdmin);
+
 router.get('/my', either, RecurringController.getMyPlans);
 router.get('/:id', either, RecurringController.getPlan);
 
