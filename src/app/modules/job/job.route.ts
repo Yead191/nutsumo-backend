@@ -24,6 +24,14 @@ const parseFormData = (
       // ignore JSON parse errors and allow request to proceed to validation
     }
   }
+  // Objects sent as plain multipart fields arrive as JSON strings.
+  if (typeof req.body?.recurrence === 'string') {
+    try {
+      req.body.recurrence = req.body.recurrence ? JSON.parse(req.body.recurrence) : null;
+    } catch {
+      delete req.body.recurrence;
+    }
+  }
   next();
 };
 
