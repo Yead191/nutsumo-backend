@@ -83,7 +83,7 @@ const notify = async (
   }
 };
 
-const planPath = (planId: unknown) => `/recurring/${planId}`;
+const planPath = (planId: unknown) => `/account/recurring/${planId}`;
 
 const loadPlan = async (planId: string) => {
   if (!Types.ObjectId.isValid(planId)) {
@@ -205,7 +205,7 @@ const createVisit = async (plan: any, scheduledFor: Date, occurrenceNumber: numb
       'Next visit booked and paid',
       `"${plan.title}" on ${when} is booked. Your saved card was charged and the money is held safely until you approve the work.`,
       booking._id,
-      `/bookings/${booking._id}`,
+      `/account/bookings/${booking._id}`,
     );
   } else {
     await notify(
@@ -215,7 +215,7 @@ const createVisit = async (plan: any, scheduledFor: Date, occurrenceNumber: numb
         ? `We couldn't charge your saved card for "${plan.title}" on ${when}${paymentError ? ` (${paymentError})` : ''}. Please pay in the app to keep the visit.`
         : `"${plan.title}" on ${when} is booked. Pay securely in Nutsumo to confirm it with your pro.`,
       booking._id,
-      `/bookings/${booking._id}`,
+      `/account/bookings/${booking._id}`,
     );
   }
   await notify(
@@ -225,7 +225,7 @@ const createVisit = async (plan: any, scheduledFor: Date, occurrenceNumber: numb
       plan.autoPay && !paymentError ? ' Payment is already held in escrow.' : ' You will be told when the customer pays.'
     }`,
     booking._id,
-    `/bookings/${booking._id}`,
+    `/pro/jobs/${booking.job}`,
   );
 
   return booking;
