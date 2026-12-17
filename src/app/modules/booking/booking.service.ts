@@ -42,6 +42,7 @@ import {
 import { DisputeDecision } from './booking.interface';
 import { SettingsServices } from '../settings/settings.service';
 import { RewardServices } from '../reward/reward.service';
+import { RecurringPayments } from '../recurring/recurring.payment';
 
 const money = (value: number) => Number((Number(value) || 0).toFixed(2));
 
@@ -123,13 +124,16 @@ const createBookingCheckoutSession = async (
     },
   ];
 
+  const isRecurring =
+    !!(booking as any).recurringPlan ||
+    !!(await Job.exists({ _id: jobDoc?._id || booking.job, 'recurrence.frequency': { $exists: true } }));
   const session = await stripe.checkout.sessions.create({
     payment_method_types: ['card'],
     line_items,
     mode: 'payment',
     success_url: `${config.frontend_url}/payment/success?bookingId=${booking._id}&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${config.frontend_url}/payment/cancel?bookingId=${booking._id}`,
-    customer_email: customerUser?.email,
+    ...(await RecurringPayments.checkoutCustomerParams(customerId, customerUser?.email, isRecurring)),
     metadata: {
       type: 'BOOKING_ESCROW_PAYMENT',
       bookingId: booking._id.toString(),

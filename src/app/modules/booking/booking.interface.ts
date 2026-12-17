@@ -153,6 +153,13 @@ export interface IBooking {
 
   notes?: string;
 
+  // Recurring plans: which plan and which visit this booking is.
+  recurringPlan?: Types.ObjectId | null;
+  occurrenceNumber?: number | null;
+  scheduledFor?: Date | null;
+  /** How the escrow was funded: CHECKOUT (customer paid) or AUTO (saved card). */
+  paymentSource?: 'CHECKOUT' | 'AUTO';
+
   tracking?: IBookingTracking;
 
   createdAt: Date;

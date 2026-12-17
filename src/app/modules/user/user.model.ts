@@ -147,6 +147,16 @@ const userSchema = new Schema<IUser, UserModal>(
       ref: 'ArtisanProfile',
     },
 
+    paymentProfile: {
+      stripeCustomerId: { type: String, default: null },
+      paymentMethodId: { type: String, default: null },
+      cardBrand: { type: String, default: null },
+      cardLast4: { type: String, default: null },
+      cardExpMonth: { type: Number, default: null },
+      cardExpYear: { type: Number, default: null },
+      savedAt: { type: Date, default: null },
+    },
+
     stripeAccountInfo: {
       accountId: { type: String, default: null },
       loginUrl: { type: String, default: null },

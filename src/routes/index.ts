@@ -26,6 +26,7 @@ import { ArtisanProfileRoutes } from '../app/modules/artisanProfile/artisanProfi
 import { JobRoutes } from '../app/modules/job/job.route';
 import { QuotationRoutes } from '../app/modules/quotation/quotation.route';
 import { BookingRoutes } from '../app/modules/booking/booking.route';
+import { RecurringRoutes } from '../app/modules/recurring/recurring.route';
 import { ReviewRoutes } from '../app/modules/review/review.route';
 import { JobAlertRoutes } from '../app/modules/jobAlert/jobAlert.route';
 import { WalletRoutes } from '../app/modules/wallet/wallet.route';
@@ -210,6 +211,10 @@ const apiRoutes = [
   {
     path: '/bookings',
     route: BookingRoutes,
+  },
+  {
+    path: '/recurring',
+    route: RecurringRoutes,
   },
   {
     path: '/job-alert',

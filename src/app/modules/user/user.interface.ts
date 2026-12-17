@@ -52,6 +52,17 @@ export interface IUser {
   experienceYears?: number;
   availabilityStatus?: 'Available' | 'Booked' | 'Unavailable';
 
+  /** Customer's saved card for automatic recurring payments (Stripe). */
+  paymentProfile?: {
+    stripeCustomerId?: string | null;
+    paymentMethodId?: string | null;
+    cardBrand?: string | null;
+    cardLast4?: string | null;
+    cardExpMonth?: number | null;
+    cardExpYear?: number | null;
+    savedAt?: Date | null;
+  };
+
   stripeAccountInfo?: {
     accountId?: string;
     loginUrl?: string;

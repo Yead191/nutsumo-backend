@@ -168,6 +168,15 @@ export const handleBookingPayment = async (
       `[BookingPayment] Successfully processed Escrow payment for Booking #${booking.bookingNumber}`,
     );
 
+    // Recurring plans: keep the card for the next visits and start the plan
+    // of a job posted as recurring. Never blocks the payment.
+    try {
+      const { RecurringServices } = await import('../app/modules/recurring/recurring.service');
+      await RecurringServices.afterBookingPaid(String(booking._id), paymentTxnId);
+    } catch (recurringErr: any) {
+      logger.warn(`[Recurring] After-payment step failed: ${recurringErr?.message || recurringErr}`);
+    }
+
     // Nutsumo Rewards: if the customer paid an older checkout at the full price
     // while points were held for a discounted one, give those points back.
     if ((booking.rewardPointsRedeemed || 0) > 0 && amountReceived >= booking.totalAmount - 0.01) {

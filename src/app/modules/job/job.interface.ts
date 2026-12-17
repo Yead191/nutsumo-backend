@@ -24,12 +24,29 @@ export interface IJob {
 
   status: JobStatus;
 
+  /** Set when the customer wants the work repeated (weekly cleaning, monthly service...). */
+  recurrence?: IJobRecurrence | null;
+  /** Set on jobs generated for a recurring plan's visits. */
+  recurringPlan?: Types.ObjectId | null;
+
   selectedQuotation?: Types.ObjectId | null;
   selectedArtisan?: Types.ObjectId | null;
 
   createdAt: Date;
   updatedAt: Date;
   images?: string[];
+}
+
+export interface IJobRecurrence {
+  frequency: 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'CUSTOM';
+  /** CUSTOM: repeat every this many days. */
+  intervalDays?: number | null;
+  /** WEEKLY: weekdays to visit (0 = Sunday), e.g. [1, 4] for twice a week. */
+  daysOfWeek?: number[];
+  startDate?: Date | null;
+  endDate?: Date | null;
+  /** Customer agreed to be charged automatically with a saved card. */
+  autoPay?: boolean;
 }
 
 export type JobModel = Model<IJob>;

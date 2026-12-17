@@ -78,6 +78,17 @@ const createJob = async (customerId: string, payload: Partial<IJob>) => {
       longitude:
         typeof payload.longitude === 'number' ? payload.longitude : undefined,
       workMode: payload.workMode === 'REMOTE' ? 'REMOTE' : 'ON_SITE',
+      recurrence: payload.recurrence
+        ? {
+            ...payload.recurrence,
+            intervalDays:
+              payload.recurrence.frequency === 'CUSTOM'
+                ? payload.recurrence.intervalDays || 7
+                : null,
+            startDate:
+              payload.recurrence.startDate || payload.preferredDate || null,
+          }
+        : null,
     };
 
     const job = await Job.create(jobData);

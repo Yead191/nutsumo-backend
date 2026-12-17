@@ -86,6 +86,30 @@ const jobSchema = new Schema<IJob, JobModel>(
       enum: ['ON_SITE', 'REMOTE'],
       default: 'ON_SITE',
     },
+    recurrence: {
+      type: new Schema(
+        {
+          frequency: {
+            type: String,
+            enum: ['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'CUSTOM'],
+            required: true,
+          },
+          intervalDays: { type: Number, default: null },
+          daysOfWeek: { type: [Number], default: [] },
+          startDate: { type: Date, default: null },
+          endDate: { type: Date, default: null },
+          autoPay: { type: Boolean, default: false },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    recurringPlan: {
+      type: Schema.Types.ObjectId,
+      ref: 'RecurringPlan',
+      default: null,
+      index: true,
+    },
     selectedQuotation: {
       type: Schema.Types.ObjectId,
       ref: 'Quotation',

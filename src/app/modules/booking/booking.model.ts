@@ -341,6 +341,15 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
       default: '',
       trim: true,
     },
+    recurringPlan: {
+      type: Schema.Types.ObjectId,
+      ref: 'RecurringPlan',
+      default: null,
+      index: true,
+    },
+    occurrenceNumber: { type: Number, default: null },
+    scheduledFor: { type: Date, default: null },
+    paymentSource: { type: String, enum: ['CHECKOUT', 'AUTO'], default: 'CHECKOUT' },
     tracking: {
       type: trackingSchema,
       default: () => ({ status: 'IDLE' }),

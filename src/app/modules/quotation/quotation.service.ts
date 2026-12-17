@@ -25,6 +25,7 @@ import { logger } from '../../../shared/logger';
 import stripe from '../../../config/stripe';
 import config from '../../../config';
 import { ArtisanReliability } from '../artisanReliability/artisanReliability.service';
+import { RecurringPayments } from '../recurring/recurring.payment';
 import { SettingsServices } from '../settings/settings.service';
 
 // Helper to generate human-readable unique booking number
@@ -663,7 +664,12 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
         mode: 'payment',
         success_url: `${config.frontend_url}/payment/success?bookingId=${bookingDoc._id}&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${config.frontend_url}/payment/cancel?bookingId=${bookingDoc._id}`,
-        customer_email: customerUser?.email,
+        // Recurring jobs keep the card so later visits can be paid automatically.
+        ...(await RecurringPayments.checkoutCustomerParams(
+          customerId,
+          customerUser?.email,
+          !!(job as any).recurrence?.frequency,
+        )),
         metadata: {
           type: 'BOOKING_ESCROW_PAYMENT',
           bookingId: bookingDoc._id.toString(),

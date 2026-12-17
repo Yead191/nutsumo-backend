@@ -60,6 +60,18 @@ const jobPayloadSchema = z.object({
 
   selectedArtisan: objectIdSchema.nullable().optional(),
 
+  recurrence: z
+    .object({
+      frequency: z.enum(['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'CUSTOM']),
+      intervalDays: z.coerce.number().int().min(1).max(365).nullable().optional(),
+      daysOfWeek: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
+      startDate: z.coerce.date().nullable().optional(),
+      endDate: z.coerce.date().nullable().optional(),
+      autoPay: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
+
   images: z.array(z.string()).optional(),
 });
 

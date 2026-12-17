@@ -13,6 +13,7 @@ import { setupCluster } from './config/cluster/node.cluster';
 import cluster from 'cluster';
 import { loadConsumer } from './tools/kafka/kafka-consumers';
 import { ReferralRewardServices } from './app/modules/referral/referralReward.service';
+import { RecurringServices } from './app/modules/recurring/recurring.service';
 import { ReferralServices } from './app/modules/referral/referral.service';
 // import { setupSecurity } from "./app/modules/cluster/setup.security";
 
@@ -80,6 +81,8 @@ export async function main() {
 
     // Referral rewards: release matured rewards; add rows for older referrals.
     ReferralRewardServices.startScheduler();
+    // Recurring plans: book (and auto-pay) visits due in the next 48 hours.
+    RecurringServices.startScheduler();
     if (!cluster.worker || cluster.worker.id === 1) void ReferralServices.backfillLegacyReferrals();
 
     // Notify master that worker is ready

@@ -34,6 +34,9 @@ export const handleStripeWebhook = async (req: Request, res: Response) => {
         const session = event.data.object as Stripe.Checkout.Session;
         if (session.metadata?.membershipId) {
           await handleMembershipCheckout(session);
+        } else if (session.mode === 'setup' && session.metadata?.type === 'SAVE_CARD') {
+          const { RecurringPayments } = await import('../app/modules/recurring/recurring.payment');
+          await RecurringPayments.saveCardFromSetupSession(session.id);
         } else if (
           session.metadata?.type === 'BOOKING_ESCROW_PAYMENT' ||
           session.metadata?.bookingId
