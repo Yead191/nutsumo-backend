@@ -8,7 +8,7 @@ const unverifiedAccountHandle = async (email: string, response: Response) => {
   const otp = generateOTP();
   const authentication = {
     oneTimeCode: otp,
-    expireAt: new Date(Date.now() + 3 * 60000),
+    expireAt: new Date(Date.now() + 10 * 60000),
   };
   const user = await User.findOne({ email });
   await User.findOneAndUpdate({ email }, { $set: { authentication } });
@@ -18,7 +18,7 @@ const unverifiedAccountHandle = async (email: string, response: Response) => {
     name: user?.name!
   };
   const createAccountTemplate = emailTemplate.createAccount(values);
-  emailHelper.sendEmail(createAccountTemplate);
+  void emailHelper.sendCodeEmail(createAccountTemplate);
   response.status(400).json({
     success: false,
     statusCode: 400,

@@ -484,7 +484,7 @@ const disputeBooking = async (
     title: 'Booking Dispute Raised ⚠️',
     message: `Dispute opened on Booking #${booking.bookingNumber} by ${isCustomer ? 'Customer' : 'Artisan'}. Reason: "${payload.reason}".`,
     refId: booking._id,
-    path: `/admin/bookings/${booking._id}`,
+    path: `/bookings?booking=${booking._id}`,
   });
 
   // Notify Counterparty
@@ -619,7 +619,7 @@ const confirmBookingCompletion = async (
     title: 'Payout Ready for Approval',
     message: `Booking #${booking.bookingNumber} completed. Net Artisan Payout: $${Number(booking.artisanPayoutAmount).toFixed(2)}.`,
     refId: booking._id,
-    path: `/admin/bookings/${booking._id}`,
+    path: '/payouts',
   });
 
   // Email to Artisan

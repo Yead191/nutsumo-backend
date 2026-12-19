@@ -85,6 +85,14 @@ const userSchema = new Schema<IUser, UserModal>(
       type: String,
       default: '',
     },
+    staffPermissions: {
+      type: [String],
+      default: undefined,
+    },
+    staffTitle: {
+      type: String,
+      trim: true,
+    },
     identityStatus: {
       type: String,
       enum: ['not_submitted', 'pending', 'verified', 'needs_update'],

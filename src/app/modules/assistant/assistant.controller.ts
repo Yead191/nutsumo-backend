@@ -4,6 +4,17 @@ import catchAsync from '../../../shared/catchAsync';
 import sendResponse from '../../../shared/sendResponse';
 import { AssistantServices } from './assistant.service';
 import { SupportTicketServices } from './supportTicket.service';
+import { AssistantWriteServices } from './assistant.write';
+
+const write = catchAsync(async (req: Request, res: Response) => {
+  const result = await AssistantWriteServices.write(req.body);
+  return sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Suggestion ready',
+    data: result,
+  });
+});
 
 const chat = catchAsync(async (req: Request, res: Response) => {
   const result = await AssistantServices.chat(req.body.messages, {
@@ -49,4 +60,5 @@ const updateTicket = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-export const AssistantController = { chat, listTickets, getTicket, updateTicket };
+export const AssistantController = {
+  write, chat, listTickets, getTicket, updateTicket };

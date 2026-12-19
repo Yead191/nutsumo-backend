@@ -16,6 +16,15 @@ const chatValidationSchema = z.object({
   }),
 });
 
+const writeValidationSchema = z.object({
+  body: z.object({
+    kind: z.enum(['job', 'search', 'polish']),
+    text: z.string().trim().min(2, 'Type a few words first').max(4000),
+    field: z.string().trim().max(60).optional(),
+    context: z.string().trim().max(4000).optional(),
+  }),
+});
+
 const updateTicketValidationSchema = z.object({
   body: z
     .object({
@@ -28,4 +37,5 @@ const updateTicketValidationSchema = z.object({
     .refine(b => Object.values(b).some(v => v !== undefined), 'Nothing to update'),
 });
 
-export const AssistantValidations = { chatValidationSchema, updateTicketValidationSchema };
+export const AssistantValidations = {
+  writeValidationSchema, chatValidationSchema, updateTicketValidationSchema };

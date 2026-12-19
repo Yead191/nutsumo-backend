@@ -31,6 +31,14 @@ export interface IUser {
   idCardBack?: string;
   selfie?: string;
   trade?: string;
+
+  /**
+   * Staff (ADMIN) access: the dashboard sections this person may use. Undefined
+   * means full access (admins created before staff roles existed).
+   */
+  staffPermissions?: string[];
+  /** Job title shown in the dashboard, e.g. "Support agent". */
+  staffTitle?: string;
   identityStatus?: 'not_submitted' | 'pending' | 'verified' | 'needs_update';
   identityRejectionReason?: string;
 

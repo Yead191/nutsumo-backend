@@ -5,6 +5,7 @@ import { OAuth2Client } from 'google-auth-library';
 import config from '../../../config';
 import ApiError from '../../../errors/ApiError';
 import { emailHelper } from '../../../helpers/emailHelper';
+import { errorLogger } from '../../../shared/logger';
 import { jwtHelper } from '../../../helpers/jwtHelper';
 import { emailTemplate } from '../../../shared/emailTemplate';
 import {
@@ -26,6 +27,10 @@ import { USER_ROLES } from '../../../enums/user';
 import unlinkFile from '../../../shared/unlinkFile';
 import { NotificationServices } from '../notification/notification.service';
 import { ReferralServices } from '../referral/referral.service';
+
+/** How long an email code stays valid. Long enough for a slow inbox. */
+const CODE_TTL_MS = 10 * 60 * 1000;
+
 
 const googleClient = new OAuth2Client(config.google?.client_id);
 
@@ -120,12 +125,12 @@ const forgetPasswordToDB = async (email: string) => {
     email: isExistUser.email,
   };
   const forgetPassword = emailTemplate.resetPassword(value);
-  await emailHelper.sendEmail(forgetPassword);
+  void emailHelper.sendCodeEmail(forgetPassword);
 
   //save to DB
   const authentication = {
     oneTimeCode: otp,
-    expireAt: new Date(Date.now() + 3 * 60000),
+    expireAt: new Date(Date.now() + CODE_TTL_MS),
   };
   await User.findOneAndUpdate({ email }, { $set: { authentication } });
 };
@@ -191,7 +196,8 @@ const verifyEmailToDB = async (payload: IVerifyEmail) => {
       email: isExistUser.email,
       name: isExistUser.name || 'User',
     });
-    await emailHelper.sendEmail(welcomeEmailData);
+    // A welcome email is nice to have: never fail sign-in or verification over it.
+    void emailHelper.sendEmail(welcomeEmailData).catch(error => errorLogger.error('Welcome email failed', error));
   } else {
     await User.findOneAndUpdate(
       { _id: isExistUser._id },
@@ -373,7 +379,7 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     title: isArtisan ? 'New Artisan Registration' : 'New User Registration',
     message: `${createUser.name} has registered as a new ${isArtisan ? 'Artisan' : 'user'}`,
     refId: createUser._id,
-    path: `/user/${createUser._id}`,
+    path: `/users/${createUser._id}`,
   });
   //send email
   const otp = generateOTP();
@@ -383,12 +389,12 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     email: createUser.email!,
   };
   const createAccountTemplate = emailTemplate.createAccount(values);
-  await emailHelper.sendEmail(createAccountTemplate);
+  void emailHelper.sendCodeEmail(createAccountTemplate);
 
   //save to DB
   const authentication = {
     oneTimeCode: otp,
-    expireAt: new Date(Date.now() + 3 * 60000),
+    expireAt: new Date(Date.now() + CODE_TTL_MS),
   };
   await User.findOneAndUpdate(
     { _id: createUser._id },
@@ -438,7 +444,7 @@ const registerVendorToDB = async (payload: any, res: Response) => {
       title: 'New Vendor Registration',
       message: `${createVendor.name} has registered as a new Vendor`,
       refId: createVendor._id,
-      path: `/vendor/profile/${createVendor._id}`,
+      path: `/artisans/${createVendor._id}`,
     });
     // Send email
     const otp = generateOTP();
@@ -448,12 +454,12 @@ const registerVendorToDB = async (payload: any, res: Response) => {
       email: createVendor.email!,
     };
     const createAccountTemplate = emailTemplate.createAccount(values);
-    emailHelper.sendEmail(createAccountTemplate);
+    void emailHelper.sendCodeEmail(createAccountTemplate);
 
     // Save OTP to DB
     const authentication = {
       oneTimeCode: otp,
-      expireAt: new Date(Date.now() + 3 * 60000),
+      expireAt: new Date(Date.now() + CODE_TTL_MS),
     };
     await User.findOneAndUpdate(
       { _id: createVendor._id },
@@ -571,7 +577,7 @@ const loginWithGoogleToDB = async (
       title: 'New User Registration (Google)',
       message: `${isExistUser.name} has registered using Google`,
       refId: isExistUser._id,
-      path: `/user/${isExistUser._id}`,
+      path: `/users/${isExistUser._id}`,
     });
 
     // 4. Send Welcome Email to newly registered user
@@ -580,7 +586,8 @@ const loginWithGoogleToDB = async (
         email: isExistUser.email,
         name: isExistUser.name || 'User',
       });
-      await emailHelper.sendEmail(welcomeEmailData);
+      // A welcome email is nice to have: never fail sign-in or verification over it.
+    void emailHelper.sendEmail(welcomeEmailData).catch(error => errorLogger.error('Welcome email failed', error));
     } catch (emailErr) {
       console.error('Failed to send welcome email to Google user:', emailErr);
     }
@@ -658,7 +665,7 @@ const verifyIdentityToDB = async (payload: {
     title: 'New Artisan Identity Verification Submitted',
     message: `${user.name} has submitted ID cards and a live selfie for review`,
     refId: user._id,
-    path: `/user/${user._id}`,
+    path: `/users/${user._id}`,
   });
 
   return result;

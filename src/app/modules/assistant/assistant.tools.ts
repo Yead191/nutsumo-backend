@@ -194,15 +194,12 @@ export const buildAssistantTools = (ctx: AssistantContext) => [
   betaTool({
     name: 'get_fees_and_rewards',
     description:
-      "Get Nutsumo's current fee rates (NHIL, GETFund levy, platform fee; there is no VAT), the referral reward terms and the Nutsumo Rewards loyalty programme. Rates are set by admins and can change, so call this whenever the user asks about fees, deductions, what a pro receives, or referral rewards.",
+      "Get Nutsumo's current fee rates (only a platform fee: no VAT or other taxes are charged), the referral reward terms and the Nutsumo Rewards loyalty programme. Rates are set by admins and can change, so call this whenever the user asks about fees, deductions, what a pro receives, or referral rewards.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: async () => {
       const settings = await SettingsServices.getPublicSettings();
       return JSON.stringify({
         feesPercentOfBookingAmount: {
-          nhil: settings.fees.nhilRate,
-          getFundLevy: settings.fees.getFundRate,
-          taxesTotal: settings.fees.taxRate,
           nutsumoPlatformFee: settings.fees.platformFeeRate,
           totalDeducted: settings.fees.totalDeductionRate,
           proReceives: Number((100 - settings.fees.totalDeductionRate).toFixed(2)),

@@ -36,6 +36,7 @@ import { SettingsRoutes } from '../app/modules/settings/settings.route';
 import { RewardRoutes } from '../app/modules/reward/reward.route';
 import { CallRoutes } from '../app/modules/call/call.route';
 import { AssistantRoutes } from '../app/modules/assistant/assistant.route';
+import { StaffRoutes } from '../app/modules/staff/staff.route';
 const router = express.Router();
 
 const apiRoutes = [
@@ -239,6 +240,10 @@ const apiRoutes = [
   {
     path: '/assistant',
     route: AssistantRoutes,
+  },
+  {
+    path: '/staff',
+    route: StaffRoutes,
   },
   {
     path: '/referral',

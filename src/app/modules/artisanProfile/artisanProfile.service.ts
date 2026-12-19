@@ -269,7 +269,11 @@ const SORT_FIELDS = new Set(['rating', 'completedJobs', 'hourlyRate', 'createdAt
 const plainSort = (sortKey: string): Record<string, 1 | -1> => {
   const descending = sortKey.startsWith('-');
   const field = descending ? sortKey.slice(1) : sortKey;
-  if (!SORT_FIELDS.has(field)) return { rating: -1 };
+  // Top-rated: the best average first; among equals, the most reviewed and most
+  // experienced, so a single 5-star review doesn't outrank a long track record.
+  if (!SORT_FIELDS.has(field) || (field === 'rating' && descending)) {
+    return { rating: -1, reviewsCount: -1, completedJobs: -1, createdAt: -1 };
+  }
   return { [field]: descending ? -1 : 1 };
 };
 

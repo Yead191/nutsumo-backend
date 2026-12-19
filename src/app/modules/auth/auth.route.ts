@@ -5,7 +5,18 @@ import validateRequest from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
 import { AuthValidation } from './auth.validation';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
+import rateLimit from 'express-rate-limit';
 const router = express.Router();
+
+// Codes are 4 digits: cap guesses per IP.
+const codeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many attempts. Please wait a few minutes and try again.' },
+});
+
 
 router.post(
   '/login',
@@ -27,6 +38,7 @@ router.post(
 
 router.post(
   '/verify-email',
+  codeLimiter,
   validateRequest(AuthValidation.createVerifyEmailZodSchema),
   AuthController.verifyEmail,
 );

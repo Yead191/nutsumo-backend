@@ -30,9 +30,10 @@ export const BOOKING_PAYOUT_STATUSES = {
  * booking that already exists.
  */
 export const DEFAULT_FEE_RATES = {
-  // VAT is no longer charged on Nutsumo bookings.
-  NHIL: 2.5,
-  GET_FUND_LEVY: 2.5,
+  // Nutsumo charges no taxes on bookings (no VAT, NHIL or GETFund levy): only
+  // the platform fee is withheld. The fields stay so old bookings still read.
+  NHIL: 0,
+  GET_FUND_LEVY: 0,
   PLATFORM: 2.5,
 } as const;
 

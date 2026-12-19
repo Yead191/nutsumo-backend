@@ -5,6 +5,8 @@ import config from '../../config';
 import ApiError from '../../errors/ApiError';
 import { jwtHelper } from '../../helpers/jwtHelper';
 import { User } from '../modules/user/user.model';
+import { USER_ROLES } from '../../enums/user';
+import { sectionForPath, STAFF_SECTIONS } from '../modules/staff/staff.constants';
 
 const auth =
   (...roles: string[]) =>
@@ -33,7 +35,7 @@ const auth =
 
       // 3. Check live user status in database (prevents blocked/deleted users with valid JWTs)
       const isExistUser = await User.findById(verifyUser.id).select(
-        'status role verified rejectionReason',
+        'status role verified rejectionReason staffPermissions',
       );
 
       if (!isExistUser) {
@@ -71,6 +73,24 @@ const auth =
           StatusCodes.FORBIDDEN,
           "You don't have permission to access this api",
         );
+      }
+
+      // 6. Staff with limited access may only use the admin sections they were given.
+      //    Routes open to everyone (no roles) and full-access admins are unaffected.
+      const staffPermissions = (isExistUser as any).staffPermissions as string[] | undefined;
+      if (
+        roles.length &&
+        isExistUser.role === USER_ROLES.ADMIN &&
+        Array.isArray(staffPermissions) &&
+        !req.originalUrl.replace(/^\/api\/v\d+/, '').startsWith('/staff')
+      ) {
+        const section = sectionForPath(req.originalUrl);
+        if (section && !staffPermissions.includes(section)) {
+          throw new ApiError(
+            StatusCodes.FORBIDDEN,
+            `Your staff account doesn't have access to ${STAFF_SECTIONS[section].toLowerCase()}.`,
+          );
+        }
       }
 
       next();

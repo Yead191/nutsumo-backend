@@ -6,8 +6,20 @@ import { CategoryController } from './category.controller';
 import { CategoryValidation } from './category.validation';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
 import tempAuth from '../../middlewares/tempAuth';
+import { CategoryPopularServices } from './category.popular';
+import catchAsync from '../../../shared/catchAsync';
+import sendResponse from '../../../shared/sendResponse';
 
 const router = express.Router();
+
+// Home "Popular services": most used categories, mixed across kinds of work.
+router.get(
+  '/popular',
+  catchAsync(async (req: express.Request, res: express.Response) => {
+    const data = await CategoryPopularServices.getPopularCategories(Number(req.query.limit) || 10);
+    sendResponse(res, { success: true, statusCode: 200, message: 'Popular categories', data });
+  }),
+);
 
 router
   .route('/')

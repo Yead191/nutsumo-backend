@@ -66,9 +66,10 @@ import { DEFAULT_FEE_RATE_SET, IFeeRates } from '../booking/booking.constants';
 import { logger } from '../../../shared/logger';
 
 /** Older settings documents may still store a VAT rate: it is never used or shown. */
+/** Taxes are no longer charged: whatever is stored, NHIL and GETFund are 0. */
 const feesWithoutVat = (fees: any): IFeeSettings => {
   const { vatRate: _vat, ...rest } = fees || {};
-  return { ...DEFAULT_FEE_RATE_SET, ...rest };
+  return { ...DEFAULT_FEE_RATE_SET, ...rest, nhilRate: 0, getFundRate: 0 };
 };
 
 /** Settings change rarely; a short cache avoids a DB read on every booking. */
@@ -96,8 +97,8 @@ const getFeeRates = async (): Promise<IFeeRates> => {
   try {
     const { fees } = await loadSettings();
     return {
-      nhilRate: fees?.nhilRate ?? DEFAULT_FEE_RATE_SET.nhilRate,
-      getFundRate: fees?.getFundRate ?? DEFAULT_FEE_RATE_SET.getFundRate,
+      nhilRate: 0,
+      getFundRate: 0,
       platformFeeRate: fees?.platformFeeRate ?? DEFAULT_FEE_RATE_SET.platformFeeRate,
     };
   } catch (error: any) {
@@ -225,6 +226,10 @@ const updateSettings = async (
   const set: Record<string, unknown> = {};
   const changes: Record<string, unknown> = {};
 
+  if (payload.fees) {
+    // Taxes are fixed at 0; an old dashboard sending tax rates changes nothing.
+    payload = { ...payload, fees: { ...payload.fees, nhilRate: 0, getFundRate: 0 } as any };
+  }
   for (const group of ['fees', 'referral', 'payouts', 'payments', 'rewards'] as const) {
     const incoming = payload[group];
     if (!incoming) continue;

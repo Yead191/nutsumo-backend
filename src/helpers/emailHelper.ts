@@ -68,8 +68,26 @@ const sendOrderEmail = async (values: ISendEmail) => {
   }
 };
 
+/**
+ * Verification and reset codes: sent straight away over SMTP instead of through
+ * the Kafka queue, so a stalled queue or consumer can't swallow them. If SMTP
+ * fails, the queue is tried as a fallback. Never throws (the code is saved and
+ * the person can ask for a text message instead).
+ */
+const sendCodeEmail = async (values: ISendEmail) => {
+  try {
+    await setEmailINQueue(values);
+  } catch (error) {
+    errorLogger.error('Code email: direct SMTP send failed, queueing instead', error);
+    await sendEmail(values).catch(queueError =>
+      errorLogger.error('Code email: queueing failed too', queueError),
+    );
+  }
+};
+
 export const emailHelper = {
   sendEmail,
+  sendCodeEmail,
   sendOrderEmail,
   setEmailINQueue,
 };
