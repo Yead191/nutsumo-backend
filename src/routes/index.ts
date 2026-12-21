@@ -37,6 +37,7 @@ import { RewardRoutes } from '../app/modules/reward/reward.route';
 import { CallRoutes } from '../app/modules/call/call.route';
 import { AssistantRoutes } from '../app/modules/assistant/assistant.route';
 import { StaffRoutes } from '../app/modules/staff/staff.route';
+import { ContactBlockRoutes } from '../app/modules/contactBlock/contactBlock.route';
 const router = express.Router();
 
 const apiRoutes = [
@@ -244,6 +245,10 @@ const apiRoutes = [
   {
     path: '/staff',
     route: StaffRoutes,
+  },
+  {
+    path: '/contact-blocks',
+    route: ContactBlockRoutes,
   },
   {
     path: '/referral',

@@ -4,8 +4,7 @@
  * Admin views keep the full details.
  */
 
-import { StatusCodes } from 'http-status-codes';
-import ApiError from '../errors/ApiError';
+import ContactInfoError from '../errors/ContactInfoError';
 
 const CONTACT_FIELDS = ['phone', 'email', 'phoneNumber'] as const;
 
@@ -54,6 +53,16 @@ export const maskContactInfo = (text: string) => {
 export const hasContactInfo = (text?: string | null) =>
   !!text && maskContactInfo(text).masked;
 
+/** What kinds of contact details a text holds, e.g. ["phone number"]. */
+const contactKinds = (text: string) => {
+  const kinds: string[] = [];
+  // Fresh regexes: the shared ones are global and keep lastIndex between calls.
+  if (new RegExp(MESSENGER_RX.source, 'i').test(text)) kinds.push('messenger link');
+  if (new RegExp(EMAIL_RX.source, 'i').test(text)) kinds.push('email');
+  if (new RegExp(PHONE_RX.source).test(text)) kinds.push('phone number');
+  return kinds;
+};
+
 /**
  * Profiles, services, portfolios, quotes and jobs are public or go to the other
  * party, so contact details there would move work off Nutsumo. Throws a 400
@@ -64,10 +73,11 @@ export const assertNoContactInfo = (
 ) => {
   for (const [label, value] of Object.entries(fields)) {
     const texts = Array.isArray(value) ? value : [value];
-    if (texts.some(t => hasContactInfo(t))) {
-      throw new ApiError(
-        StatusCodes.BAD_REQUEST,
+    const hit = texts.find(t => hasContactInfo(t));
+    if (hit) {
+      throw new ContactInfoError(
         `Please remove phone numbers, emails and messenger links from your ${label}. For everyone's protection, contact stays on Nutsumo.`,
+        { source: 'text', where: label, found: contactKinds(hit), excerpt: hit.slice(0, 300) },
       );
     }
   }

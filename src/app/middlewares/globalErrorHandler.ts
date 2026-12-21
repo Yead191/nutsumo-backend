@@ -2,6 +2,8 @@ import { ErrorRequestHandler } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import config from '../../config';
 import ApiError from '../../errors/ApiError';
+import ContactInfoError from '../../errors/ContactInfoError';
+import { ContactBlockServices } from '../modules/contactBlock/contactBlock.service';
 import handleValidationError from '../../errors/handleValidationError';
 import handleZodError from '../../errors/handleZodError';
 import { errorLogger } from '../../shared/logger';
@@ -14,6 +16,15 @@ const globalErrorHandler: ErrorRequestHandler = (error, req, res, next) => {
   } catch (error) {
     console.log(error)
   }
+  // Refused contact details: keep a record for admins (fire and forget).
+  if (error instanceof ContactInfoError) {
+    void ContactBlockServices.record({
+      ...error.details,
+      user: req.user?.id,
+      path: req.originalUrl,
+    });
+  }
+
   let statusCode = 500;
   let message = 'Something went wrong';
   let errorMessages: IErrorMessage[] = [];

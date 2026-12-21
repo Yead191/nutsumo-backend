@@ -1,13 +1,22 @@
 import { NextFunction, Request, Response } from 'express';
 import fs from 'fs/promises';
-import { StatusCodes } from 'http-status-codes';
-import ApiError from '../../errors/ApiError';
+import ContactInfoError from '../../errors/ContactInfoError';
 import { screenImages } from '../../shared/imageScreen';
 
 const isImage = (file: Express.Multer.File) =>
   file.mimetype.startsWith('image/') ||
   (file.mimetype === 'application/octet-stream' &&
     /\.(jpe?g|png|webp|heic|heif)$/i.test(file.originalname));
+
+// Where the photo was going, for the admin log.
+const PLACES: Array<[string, string]> = [
+  ['/user', 'profile photo'],
+  ['/portfolio', 'portfolio photo'],
+  ['/job', 'job photo'],
+  ['/chat', 'chat photo'],
+];
+const placeOf = (req: Request) =>
+  PLACES.find(([prefix]) => req.baseUrl.replace(/s$/, '').endsWith(prefix))?.[1] ?? 'photo';
 
 const allFiles = (req: Request): Express.Multer.File[] => {
   const files = req.files;
@@ -33,9 +42,9 @@ const screenUploads = () => async (req: Request, _res: Response, next: NextFunct
     await Promise.all(files.map(f => fs.unlink(f.path).catch(() => undefined)));
     const what = result.found.length ? ` (${result.found.slice(0, 3).join(', ')})` : '';
     return next(
-      new ApiError(
-        StatusCodes.BAD_REQUEST,
+      new ContactInfoError(
         `This photo shows contact details${what}. For everyone's protection, contact stays on Nutsumo. Please upload a photo without them.`,
+        { source: 'photo', where: placeOf(req), found: result.found },
       ),
     );
   } catch (error) {
