@@ -96,9 +96,11 @@ const artisanProfileSchema = new Schema<IArtisanProfile, ArtisanProfileModel>(
     serviceLatitude: { type: Number },
     serviceLongitude: { type: Number },
     serviceRadiusKm: { type: Number, min: 1, max: 150, default: 25 },
+    // No default: an empty { coordinates: [] } is not valid GeoJSON and makes the
+    // 2dsphere index refuse the whole document (profile saves fail).
     baseLocation: {
       type: { type: String, enum: ['Point'] },
-      coordinates: { type: [Number] },
+      coordinates: { type: [Number], default: undefined },
     },
     quotesSent: { type: Number, default: 0, min: 0 },
     quotesAccepted: { type: Number, default: 0, min: 0 },

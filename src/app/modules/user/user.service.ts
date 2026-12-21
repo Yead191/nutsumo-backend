@@ -179,10 +179,9 @@ const updateProfileToDB = async (
     };
   }
 
-  if (
-    Object.keys(artisanFields).length > 0 ||
-    isExistUser.role === USER_ROLES.ARTISAN
-  ) {
+  // Only professionals have a worker profile. A customer saving their address
+  // must not get one, or they would show up in professional search.
+  if (isExistUser.role === USER_ROLES.ARTISAN) {
     const updatedProfile = await ArtisanProfile.findOneAndUpdate(
       { user: id },
       { $set: artisanFields },
