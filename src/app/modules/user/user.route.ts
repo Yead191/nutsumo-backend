@@ -2,6 +2,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import { USER_ROLES } from '../../../enums/user';
 import auth from '../../middlewares/auth';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
+import screenUploads from '../../middlewares/screenUploads';
 import validateRequest from '../../middlewares/validateRequest';
 import { UserController } from './user.controller';
 import { UserValidation } from './user.validation';
@@ -13,6 +14,7 @@ router
   .patch(
     auth(),
     fileUploadHandler(),
+    screenUploads(),
     (req: Request, res: Response, next: NextFunction) => {
       if (req.body?.data) {
         req.body = UserValidation.updateUserZodSchema.parse(

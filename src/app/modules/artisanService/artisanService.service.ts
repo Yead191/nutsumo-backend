@@ -10,6 +10,7 @@ import { USER_ROLES } from '../../../enums/user';
 import { generateSlug } from '../category/category.service';
 import { normalizeServiceName } from './serviceMatch';
 import { rebuildArtisanSearchText } from '../artisanProfile/artisanSearch.sync';
+import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 const refreshArtisanSearch = (artisanId: unknown) =>
   rebuildArtisanSearchText(String(artisanId || ''));
@@ -35,6 +36,7 @@ const createArtisanService = async (
     description?: string;
   },
 ): Promise<IArtisanService> => {
+  assertNoContactInfo({ 'service name': payload.customName, 'service description': (payload as any).description });
   if (payload.service) {
     return createCatalogSelection(artisanId, {
       service: payload.service,
@@ -66,6 +68,7 @@ const createCatalogSelection = async (
     description?: string;
   },
 ): Promise<IArtisanService> => {
+  assertNoContactInfo({ 'service description': (payload as any).description });
   if (!mongoose.Types.ObjectId.isValid(artisanId)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid artisan ID');
   }
@@ -152,6 +155,7 @@ const createCustomService = async (
     description?: string;
   },
 ): Promise<IArtisanService> => {
+  assertNoContactInfo({ 'service name': payload.customName, 'service description': (payload as any).description });
   if (!mongoose.Types.ObjectId.isValid(artisanId)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid artisan ID');
   }
@@ -379,6 +383,7 @@ const updateArtisanService = async (
     customName?: string;
   },
 ): Promise<IArtisanService | null> => {
+  assertNoContactInfo({ 'service name': (payload as any).customName, 'service description': (payload as any).description });
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid artisan service ID');
   }

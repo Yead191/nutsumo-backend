@@ -25,6 +25,17 @@ const updateUserZodSchema = z
     trade: z.string().optional(),
     businessName: z.string().optional(),
     bio: z.string().optional(),
+    // Short labels shown on a professional's profile.
+    skills: z
+      .array(z.string().trim().max(60, 'Keep each skill under 60 characters'))
+      .max(20, 'Add at most 20 skills')
+      .transform(items => [...new Set(items.filter(Boolean))])
+      .optional(),
+    tools: z
+      .array(z.string().trim().max(60, 'Keep each item under 60 characters'))
+      .max(20, 'Add at most 20 tools')
+      .transform(items => [...new Set(items.filter(Boolean))])
+      .optional(),
     experienceYears: z.number().optional(),
     availabilityStatus: z
       .enum(['Available', 'Booked', 'Unavailable'])

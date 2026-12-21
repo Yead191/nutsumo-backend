@@ -82,6 +82,7 @@ const syncArtisanSearchDocs = async (profiles: IArtisanProfile[]) => {
       profile.businessName,
       profile.trade,
       profile.bio,
+      ...(profile.skills || []),
       profile.location,
       profile.postCode,
       ...mine.flatMap(item => [

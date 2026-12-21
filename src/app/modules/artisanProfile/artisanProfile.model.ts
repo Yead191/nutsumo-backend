@@ -28,6 +28,14 @@ const artisanProfileSchema = new Schema<IArtisanProfile, ArtisanProfileModel>(
       type: String,
       default: '',
     },
+    skills: {
+      type: [String],
+      default: [],
+    },
+    tools: {
+      type: [String],
+      default: [],
+    },
     location: {
       type: String,
       default: '',

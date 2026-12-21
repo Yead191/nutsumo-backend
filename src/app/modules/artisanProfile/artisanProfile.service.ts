@@ -13,6 +13,7 @@ import { ArtisanService } from '../artisanService/artisanService.model';
 import { Service } from '../service/service.model';
 import { Category } from '../category/category.model';
 import { ElasticArtisanRank } from '../job-matching/elasticRank';
+import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 const USER_POPULATE_FIELDS =
   'name email phone image location trade identityStatus verified status';
@@ -24,6 +25,7 @@ const upsertMyArtisanProfile = async (
   userId: string,
   payload: Partial<IArtisanProfile>,
 ): Promise<IArtisanProfile> => {
+  assertNoContactInfo({ bio: payload.bio, 'business name': payload.businessName, profession: payload.trade, skills: payload.skills, tools: payload.tools });
   if (!mongoose.Types.ObjectId.isValid(userId)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid user ID');
   }
@@ -37,6 +39,8 @@ const upsertMyArtisanProfile = async (
     'businessName',
     'trade',
     'bio',
+    'skills',
+    'tools',
     'location',
     'postCode',
     'serviceLatitude',

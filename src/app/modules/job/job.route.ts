@@ -3,6 +3,7 @@ import { JobController } from './job.controller';
 import auth from '../../middlewares/auth';
 import { USER_ROLES } from '../../../enums/user';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
+import screenUploads from '../../middlewares/screenUploads';
 import validateRequest from '../../middlewares/validateRequest';
 import { JobValidations } from './job.validation';
 import tempAuth from '../../middlewares/tempAuth';
@@ -45,6 +46,7 @@ router
   .post(
     auth(USER_ROLES.USER),
     jobFileUpload,
+    screenUploads(),
     parseFormData,
     validateRequest(JobValidations.createJobValidationSchema),
     JobController.createJob,
@@ -80,6 +82,7 @@ router
   .patch(
     auth(USER_ROLES.USER),
     jobFileUpload,
+    screenUploads(),
     parseFormData,
     validateRequest(JobValidations.updateJobValidationSchema),
     JobController.updateJob,

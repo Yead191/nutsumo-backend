@@ -2,6 +2,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import { USER_ROLES } from '../../../enums/user';
 import auth from '../../middlewares/auth';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
+import screenUploads from '../../middlewares/screenUploads';
 import validateRequest from '../../middlewares/validateRequest';
 import { PortfolioController } from './portfolio.controller';
 import { PortfolioValidation } from './portfolio.validation';
@@ -37,6 +38,7 @@ router
   .post(
     auth(USER_ROLES.ARTISAN, USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
     fileUploadHandler(portfolioUploadFields),
+    screenUploads(),
     parseFormData,
     validateRequest(PortfolioValidation.createPortfolioZodSchema),
     PortfolioController.createPortfolioItem,
@@ -59,6 +61,7 @@ router
   .patch(
     auth(USER_ROLES.ARTISAN, USER_ROLES.SUPER_ADMIN, USER_ROLES.ADMIN),
     fileUploadHandler(portfolioUploadFields),
+    screenUploads(),
     parseFormData,
     validateRequest(PortfolioValidation.updatePortfolioZodSchema),
     PortfolioController.updatePortfolioItem,

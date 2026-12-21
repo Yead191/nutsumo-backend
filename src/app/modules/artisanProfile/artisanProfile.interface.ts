@@ -9,6 +9,10 @@ export interface IArtisanProfile {
   businessName?: string;
   trade?: string;
   bio?: string;
+  /** What this professional is good at, written by them (AI can suggest). */
+  skills?: string[];
+  /** Equipment and tools they bring. */
+  tools?: string[];
   location?: string;
   postCode?: string;
   serviceLatitude?: number;

@@ -4,6 +4,9 @@
  * Admin views keep the full details.
  */
 
+import { StatusCodes } from 'http-status-codes';
+import ApiError from '../errors/ApiError';
+
 const CONTACT_FIELDS = ['phone', 'email', 'phoneNumber'] as const;
 
 /** Removes contact fields from populated user refs on a lean document. */
@@ -45,4 +48,27 @@ export const maskContactInfo = (text: string) => {
     .replace(EMAIL_RX, MASK)
     .replace(PHONE_RX, MASK);
   return { text: cleaned, masked: cleaned !== text };
+};
+
+/** True when the text holds a phone number, email or messenger link. */
+export const hasContactInfo = (text?: string | null) =>
+  !!text && maskContactInfo(text).masked;
+
+/**
+ * Profiles, services, portfolios, quotes and jobs are public or go to the other
+ * party, so contact details there would move work off Nutsumo. Throws a 400
+ * naming the first field that holds one. Chat is masked instead (see above).
+ */
+export const assertNoContactInfo = (
+  fields: Record<string, string | string[] | null | undefined>,
+) => {
+  for (const [label, value] of Object.entries(fields)) {
+    const texts = Array.isArray(value) ? value : [value];
+    if (texts.some(t => hasContactInfo(t))) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        `Please remove phone numbers, emails and messenger links from your ${label}. For everyone's protection, contact stays on Nutsumo.`,
+      );
+    }
+  }
 };

@@ -17,6 +17,7 @@ import { Secret } from 'jsonwebtoken';
 import config from '../../../config';
 import { jwtHelper } from '../../../helpers/jwtHelper';
 import { Booking } from '../booking/booking.model';
+import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 const createUserToDB = async (payload: Partial<IUser>, res: Response) => {
   const isExist = await User.findOne({ email: payload.email });
@@ -121,6 +122,17 @@ const updateProfileToDB = async (
     throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
   }
 
+  const extra = payload as Partial<IUser> & { skills?: string[]; tools?: string[] };
+  // Phone stays private; these fields are shown to other people.
+  assertNoContactInfo({
+    name: payload.name,
+    bio: payload.bio,
+    'business name': payload.businessName,
+    profession: payload.trade,
+    skills: extra.skills,
+    tools: extra.tools,
+  });
+
   const updateData: Record<string, any> = {};
 
   // Common User & Artisan Fields
@@ -141,6 +153,8 @@ const updateProfileToDB = async (
   if (payload.businessName !== undefined)
     artisanFields.businessName = payload.businessName;
   if (payload.bio !== undefined) artisanFields.bio = payload.bio;
+  if (extra.skills !== undefined) artisanFields.skills = extra.skills;
+  if (extra.tools !== undefined) artisanFields.tools = extra.tools;
   if (payload.location !== undefined) artisanFields.location = payload.location;
   if (payload.trade !== undefined) artisanFields.trade = payload.trade;
   if (payload.experienceYears !== undefined)

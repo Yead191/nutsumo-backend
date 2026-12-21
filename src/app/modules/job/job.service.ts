@@ -18,6 +18,7 @@ import unlinkFile from '../../../shared/unlinkFile';
 import { JwtPayload } from 'jsonwebtoken';
 import { USER_ROLES } from '../../../enums/user';
 import { kafkaProducer } from '../../../tools/kafka/kafka-producers/kafka.producer';
+import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 interface IJobFilters {
   status?: JobStatus;
@@ -33,6 +34,7 @@ interface IPagination {
 
 // CREATE JOB
 const createJob = async (customerId: string, payload: Partial<IJob>) => {
+  assertNoContactInfo({ 'job title': payload.title, 'job description': payload.description, 'job name': (payload as any).customServiceName });
   try {
     await getActiveCustomer(customerId);
     console.log(payload);
@@ -259,6 +261,7 @@ const updateJob = async (
   customerId: string,
   payload: Partial<IJob>,
 ) => {
+  assertNoContactInfo({ 'job title': payload.title, 'job description': payload.description, 'job name': (payload as any).customServiceName });
   validateObjectId(jobId, 'job ID');
   await getActiveCustomer(customerId);
 

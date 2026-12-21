@@ -18,7 +18,7 @@ const chatValidationSchema = z.object({
 
 const writeValidationSchema = z.object({
   body: z.object({
-    kind: z.enum(['job', 'search', 'polish']),
+    kind: z.enum(['job', 'search', 'polish', 'skills']),
     text: z.string().trim().min(2, 'Type a few words first').max(4000),
     field: z.string().trim().max(60).optional(),
     context: z.string().trim().max(4000).optional(),

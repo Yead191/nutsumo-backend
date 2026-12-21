@@ -3,11 +3,13 @@ import ApiError from '../../../errors/ApiError';
 import unlinkFile from '../../../shared/unlinkFile';
 import { IPortfolio } from './portfolio.interface';
 import { Portfolio } from './portfolio.model';
+import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 const createPortfolioItem = async (
   userId: string,
   payload: Partial<IPortfolio>,
 ): Promise<IPortfolio> => {
+  assertNoContactInfo({ 'portfolio title': payload.title, 'portfolio description': payload.description });
   const newPortfolio = await Portfolio.create({
     ...payload,
     artisan: userId,
@@ -58,6 +60,7 @@ const updatePortfolioItem = async (
   id: string,
   payload: Partial<IPortfolio>,
 ): Promise<IPortfolio | null> => {
+  assertNoContactInfo({ 'portfolio title': payload.title, 'portfolio description': payload.description });
   const isExist = await Portfolio.findById(id);
   if (!isExist) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Portfolio item not found');

@@ -27,6 +27,7 @@ import config from '../../../config';
 import { ArtisanReliability } from '../artisanReliability/artisanReliability.service';
 import { RecurringPayments } from '../recurring/recurring.payment';
 import { SettingsServices } from '../settings/settings.service';
+import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 // Helper to generate human-readable unique booking number
 const generateBookingNumber = () => {
@@ -48,6 +49,7 @@ const submitQuotation = async (
     estimatedDuration?: string;
   },
 ) => {
+  assertNoContactInfo({ 'quote message': payload.message });
   const artisan = await User.findById(artisanId);
   if (
     !artisan ||
@@ -361,6 +363,7 @@ const updateQuotation = async (
   artisanId: string,
   payload: Partial<IQuotation>,
 ) => {
+  assertNoContactInfo({ 'quote message': payload.message });
   const quotation = await Quotation.findById(quotationId);
   if (!quotation) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Quotation not found');

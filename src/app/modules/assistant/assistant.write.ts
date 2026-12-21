@@ -14,7 +14,7 @@ import { Category } from '../category/category.model';
 const MODEL = 'claude-opus-5-5';
 const client = new Anthropic({ timeout: 45_000, maxRetries: 1 });
 
-export type WriteKind = 'job' | 'search' | 'polish';
+export type WriteKind = 'job' | 'search' | 'polish' | 'skills';
 
 export interface WriteInput {
   kind: WriteKind;
@@ -47,6 +47,15 @@ const SearchHelp = z.object({
 
 const Polish = z.object({
   text: z.string().describe('The improved text.'),
+});
+
+const SkillIdeas = z.object({
+  skills: z
+    .array(z.string())
+    .describe('8-12 skills this profession really uses, each 2-5 words, in title case, e.g. "Tenant and Guest Relations".'),
+  tools: z
+    .array(z.string())
+    .describe('0-8 equipment or tools this profession brings to a job, each 2-6 words. Empty when the work needs none (e.g. management or online work).'),
 });
 
 const RULES = `You help people on Nutsumo, a marketplace in Ghana where customers hire workers and professionals for any kind of work: trades, cleaning, driving and rides, tech, design, marketing, care, events and more. Prices are in Ghana cedis (GH₵).
@@ -109,6 +118,16 @@ const write = async (input: WriteInput) => {
       `Improve this ${field} so it is clear, complete and professional. Keep the writer's meaning, facts and language; keep it about the same length or a little longer if it is very short. Return only the improved ${field}.` +
         (input.context ? `\n\nContext:\n${input.context.slice(0, 2000)}` : '') +
         `\n\nText:\n${text}`,
+    );
+  }
+
+  if (input.kind === 'skills') {
+    return ask(
+      SkillIdeas,
+      RULES,
+      `Suggest skills and equipment for a professional's public profile. They must fit this exact profession, not trades in general: a property manager gets property and tenant skills, not plumbing or repairs.` +
+        (input.context ? `\n\nWhat they wrote about themselves:\n${input.context.slice(0, 2000)}` : '') +
+        `\n\nProfession: ${text}`,
     );
   }
 

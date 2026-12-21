@@ -2,6 +2,7 @@ import express from 'express';
 import auth from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
 import fileUploadHandler from '../../middlewares/fileUploadHandler';
+import screenUploads from '../../middlewares/screenUploads';
 import { USER_ROLES } from '../../../enums/user';
 import { ChatController } from './chat.controller';
 import { ChatValidations } from './chat.validation';
@@ -35,6 +36,7 @@ router
   .post(
     chatUsers,
     chatImageUpload,
+    screenUploads(),
     validateRequest(ChatValidations.sendMessageValidationSchema),
     ChatController.sendMessage,
   );
