@@ -8,6 +8,8 @@ import {
 
 const conversationSchema = new Schema<IConversation, ConversationModel>(
   {
+    kind: { type: String, enum: ['DIRECT', 'SUPPORT'], default: 'DIRECT', index: true },
+    supportUser: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     participants: [
       { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     ],
@@ -21,6 +23,12 @@ const conversationSchema = new Schema<IConversation, ConversationModel>(
 );
 
 conversationSchema.index({ participants: 1, lastMessageAt: -1 });
+// One support conversation per customer or professional.
+conversationSchema.index(
+  { supportUser: 1 },
+  { unique: true, partialFilterExpression: { kind: 'SUPPORT' } },
+);
+conversationSchema.index({ kind: 1, lastMessageAt: -1 });
 
 const messageSchema = new Schema<IMessage, MessageModel>(
   {
@@ -34,6 +42,7 @@ const messageSchema = new Schema<IMessage, MessageModel>(
     text: { type: String, default: '', trim: true, maxlength: 4000 },
     images: { type: [String], default: [] },
     contactMasked: { type: Boolean, default: false },
+    fromTeam: { type: Boolean, default: false },
     readBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
   },
   { timestamps: true },

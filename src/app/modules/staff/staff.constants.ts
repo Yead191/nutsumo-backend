@@ -34,6 +34,7 @@ const PREFIX_SECTIONS: Array<[string, StaffSection]> = [
   ['/quotations', 'jobs'],
   ['/wallet', 'payouts'],
   ['/assistant/tickets', 'support'],
+  ['/chat/admin', 'support'],
   ['/inquiry', 'support'],
   ['/user', 'people'],
   ['/contact-blocks', 'people'],

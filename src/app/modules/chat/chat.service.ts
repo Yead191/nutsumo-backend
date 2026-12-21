@@ -7,10 +7,16 @@ import { Job } from '../job/job.model';
 import { Quotation } from '../quotation/quotation.model';
 import { Booking } from '../booking/booking.model';
 import { Conversation, Message } from './chat.model';
-import { CHAT_EVENTS, userRoom } from './chat.constants';
+import { CHAT_EVENTS, SUPPORT_PARTICIPANT, TEAM_KEY, userRoom } from './chat.constants';
 import { maskContactInfo } from '../../../shared/contactPrivacy';
 
 const PARTICIPANT_FIELDS = 'name image role';
+
+/** Adds the "Nutsumo Support" stand-in so chat screens show who the user is talking to. */
+const decorate = <T extends { kind?: string; participants?: unknown[] }>(c: T) =>
+  c.kind === 'SUPPORT'
+    ? { ...c, isSupport: true, participants: [...(c.participants || []), SUPPORT_PARTICIPANT] }
+    : { ...c, isSupport: false };
 
 const emitToUsers = (userIds: string[], event: string, payload: unknown) => {
   const io = global.socketServer;
@@ -84,6 +90,7 @@ const startConversation = async (
 
   // One conversation per pair; reuse it (and refresh its job context).
   let conversation = await Conversation.findOne({
+    kind: { $ne: 'SUPPORT' },
     participants: { $all: [me._id, other._id], $size: 2 },
   });
 
@@ -116,9 +123,26 @@ const getMyConversations = async (userId: string) => {
     .lean();
 
   return conversations.map(c => ({
-    ...c,
+    ...decorate(c),
     unreadCount: Number((c.unread as unknown as Record<string, number>)?.[userId] || 0),
   }));
+};
+
+/** The user's conversation with the Nutsumo team, created on first use. */
+const openMySupport = async (userId: string) => {
+  const me = await User.findById(userId).select('role');
+  if (!me) throw new ApiError(StatusCodes.NOT_FOUND, 'User not found');
+  const conversation = await Conversation.findOneAndUpdate(
+    { kind: 'SUPPORT', supportUser: me._id },
+    { $setOnInsert: { kind: 'SUPPORT', supportUser: me._id, participants: [me._id], unread: {} } },
+    { new: true, upsert: true },
+  )
+    .populate('participants', PARTICIPANT_FIELDS)
+    .lean();
+  return {
+    ...decorate(conversation!),
+    unreadCount: Number((conversation!.unread as unknown as Record<string, number>)?.[userId] || 0),
+  };
 };
 
 const getMessages = async (
@@ -157,9 +181,11 @@ const sendMessage = async (
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Message cannot be empty');
   }
 
+  const isSupport = conversation.kind === 'SUPPORT';
   // Keep communication on Nutsumo: hide phone numbers, emails and messenger
-  // links so neither side can take the job off the platform.
-  const { text: body, masked } = maskContactInfo(raw);
+  // links so neither side can take the job off the platform. Talking to the
+  // Nutsumo team is the exception: people may need to share their details.
+  const { text: body, masked } = isSupport ? { text: raw, masked: false } : maskContactInfo(raw);
 
   const message = await Message.create({
     conversation: conversation._id,
@@ -175,6 +201,9 @@ const sendMessage = async (
     if (id !== userId) {
       conversation.unread.set(id, (conversation.unread.get(id) || 0) + 1);
     }
+  }
+  if (isSupport) {
+    conversation.unread.set(TEAM_KEY, (conversation.unread.get(TEAM_KEY) || 0) + 1);
   }
   conversation.lastMessage = body || '📷 Photo';
   conversation.lastMessageAt = message.createdAt;
@@ -228,9 +257,12 @@ const getUnreadTotal = async (userId: string) => {
 export const ChatServices = {
   startConversation,
   getMyConversations,
+  openMySupport,
   getMessages,
   sendMessage,
   markAsRead,
   getUnreadTotal,
   assertParticipant,
+  emitToUsers,
+  decorate,
 };

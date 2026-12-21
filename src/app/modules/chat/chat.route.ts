@@ -6,6 +6,7 @@ import screenUploads from '../../middlewares/screenUploads';
 import { USER_ROLES } from '../../../enums/user';
 import { ChatController } from './chat.controller';
 import { ChatValidations } from './chat.validation';
+import { ChatAdminRoutes } from './chat.admin.route';
 
 const router = express.Router();
 const chatUsers = auth(USER_ROLES.USER, USER_ROLES.ARTISAN);
@@ -25,6 +26,12 @@ router
   );
 
 router.get('/unread-count', chatUsers, ChatController.getUnreadTotal);
+
+// The signed-in customer's or professional's conversation with Nutsumo Support.
+router.post('/support', chatUsers, ChatController.openMySupport);
+
+// Staff inbox for support conversations.
+router.use('/admin', ChatAdminRoutes);
 
 router
   .route('/conversations/:id/messages')

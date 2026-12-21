@@ -82,8 +82,19 @@ const markAsRead = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const openMySupport = catchAsync(async (req: Request, res: Response) => {
+  const result = await ChatServices.openMySupport(req.user.id);
+  return sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Support conversation ready',
+    data: result,
+  });
+});
+
 export const ChatController = {
   startConversation,
+  openMySupport,
   getMyConversations,
   getUnreadTotal,
   getMessages,
