@@ -92,6 +92,7 @@ app.use(
       'http://31.97.58.125:4173',
       'http://31.97.58.125:3000',
       'https://admin.nutsumo.com',
+      'https://admin.nutsumo.com/',
       'https://nutsumo.com',
       'https://www.nutsumo.com',
     ],
