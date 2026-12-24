@@ -55,11 +55,11 @@ const getCard = catchAsync(async (req: Request, res: Response) => {
 });
 
 const setupCard = catchAsync(async (req: Request, res: Response) => {
-  reply(res, 'Card page created', await RecurringPayments.createCardSetupSession(req.user.id));
+  reply(res, 'Card page created', await RecurringPayments.createCardSetupSession(req.user.id, req.body?.provider));
 });
 
 const verifyCard = catchAsync(async (req: Request, res: Response) => {
-  reply(res, 'Card saved', await RecurringPayments.saveCardFromSetupSession(req.body.sessionId, req.user.id));
+  reply(res, 'Card saved', await RecurringPayments.saveCardFromSetupSession(req.body.sessionId || req.body.reference, req.user.id));
 });
 
 const removeCard = catchAsync(async (req: Request, res: Response) => {

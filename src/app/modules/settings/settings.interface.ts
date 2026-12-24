@@ -76,6 +76,10 @@ export type CheckoutCurrency = 'usd' | 'ghs';
 export interface IPaymentSettings {
   /** Currency sent to Stripe for escrow payments (amounts are not converted). */
   checkoutCurrency: CheckoutCurrency;
+  /** Offer Stripe (cards) at checkout. */
+  stripeEnabled: boolean;
+  /** Offer Paystack (mobile money and cards, always GHS) at checkout. Needs PAYSTACK_SECRET_KEY. */
+  paystackEnabled: boolean;
 }
 
 export interface IPlatformSettings {

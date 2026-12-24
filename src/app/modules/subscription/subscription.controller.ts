@@ -11,6 +11,7 @@ const subscribePackage = catchAsync(
       req.user,
       req.params.id,
       auto_renew,
+      req.body?.provider,
     );
     sendResponse(res, {
       statusCode: StatusCodes.OK,

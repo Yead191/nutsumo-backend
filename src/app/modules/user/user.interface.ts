@@ -70,6 +70,10 @@ export interface IUser {
     cardExpMonth?: number | null;
     cardExpYear?: number | null;
     savedAt?: Date | null;
+    provider?: 'stripe' | 'paystack';
+    paystackAuthorizationCode?: string | null;
+    paystackEmail?: string | null;
+    paystackCustomerCode?: string | null;
   };
 
   stripeAccountInfo?: {

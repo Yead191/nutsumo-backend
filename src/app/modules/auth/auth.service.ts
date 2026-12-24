@@ -22,7 +22,7 @@ import { ResetToken } from '../resetToken/resetToken.model';
 import { User } from '../user/user.model';
 import { IUser } from '../user/user.interface';
 import { Response } from 'express';
-import { AuthHelper, CODE_TTL_MS, CodeChannel } from './auth.helper';
+import { AuthHelper, CODE_TTL_MS, CodeChannel, CodeSent } from './auth.helper';
 import { normalizePhone } from '../../../shared/phone';
 import { USER_ROLES } from '../../../enums/user';
 import unlinkFile from '../../../shared/unlinkFile';
@@ -402,9 +402,9 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create user');
   }
 
-  // Text the code. If Twilio isn't set up yet, email it so sign-up still works.
-  // If the number can't receive texts, undo the sign-up so they can fix the number.
-  let verification: { channel: CodeChannel; sentTo: string };
+  // Text the code; if texting fails it is emailed instead (see AuthHelper.sendCode).
+  // If neither works, undo the sign-up so they can try again.
+  let verification: CodeSent;
   try {
     verification = await AuthHelper.sendCode(createUser, AuthHelper.preferredChannel(createUser), 'verify');
   } catch (error) {

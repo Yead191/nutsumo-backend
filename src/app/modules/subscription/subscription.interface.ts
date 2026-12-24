@@ -17,6 +17,10 @@ export type ISubscription = {
   payment_intent_id?: string;
   trxId?: string;
   auto_renew?: boolean;
+  paymentProvider?: 'stripe' | 'paystack';
+  paystackSubscriptionCode?: string | null;
+  paystackEmailToken?: string | null;
+  paystackPlanCode?: string | null;
 };
 
 export type SubscriptionModel = Model<ISubscription>;

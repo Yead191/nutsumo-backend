@@ -31,39 +31,12 @@ const smsText = (otp: number, purpose: 'verify' | 'reset') =>
     ? `Your Nutsumo verification code is ${otp}. It expires in 10 minutes. Never share it with anyone.`
     : `Your Nutsumo password reset code is ${otp}. It expires in 10 minutes. If you didn't ask for it, ignore this message.`;
 
-/**
- * Make a new code, save it on the account and send it by text or email.
- * Throws a clear error when the chosen channel can't be used, so the person
- * can pick the other one. Returns where the code went (masked).
- */
-const sendCode = async (
-  user: CodeTarget,
-  channel: CodeChannel,
-  purpose: 'verify' | 'reset' = user.verified ? 'reset' : 'verify',
-) => {
-  if (channel === 'sms') {
-    if (!user.phone) {
-      throw new ApiError(
-        StatusCodes.BAD_REQUEST,
-        'This account has no phone number. Please choose email instead.',
-      );
-    }
-    if (!smsHelper.isConfigured()) {
-      throw new ApiError(
-        StatusCodes.SERVICE_UNAVAILABLE,
-        'Text messages are not available right now. Please choose email instead.',
-      );
-    }
-  } else if (!user.email) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      'This account has no email address. Please choose phone instead.',
-    );
-  }
+export type CodeSent = { channel: CodeChannel; sentTo: string; fellBack?: boolean };
 
+const saveCode = async (userId: unknown, channel: CodeChannel) => {
   const otp = generateOTP();
   await User.updateOne(
-    { _id: user._id },
+    { _id: userId },
     {
       $set: {
         authentication: {
@@ -75,25 +48,78 @@ const sendCode = async (
       },
     },
   );
+  return otp;
+};
 
-  if (channel === 'sms') {
-    try {
-      await smsHelper.sendSms(user.phone!, smsText(otp, purpose));
-    } catch {
-      throw new ApiError(
-        StatusCodes.BAD_GATEWAY,
-        "We couldn't send a text to this number. Check the number, or choose email instead.",
-      );
-    }
-    return { channel, sentTo: maskPhone(user.phone!) };
+const emailCode = async (user: CodeTarget, purpose: 'verify' | 'reset'): Promise<CodeSent> => {
+  if (!user.email) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'This account has no email address. Please choose phone instead.',
+    );
   }
-
+  const otp = await saveCode(user._id, 'email');
   const template =
     purpose === 'verify'
-      ? emailTemplate.createAccount({ name: user.name || 'there', email: user.email!, otp })
-      : emailTemplate.resetPassword({ email: user.email!, otp });
+      ? emailTemplate.createAccount({ name: user.name || 'there', email: user.email, otp })
+      : emailTemplate.resetPassword({ email: user.email, otp });
   void emailHelper.sendCodeEmail(template);
-  return { channel, sentTo: maskEmail(user.email!) };
+  return { channel: 'email', sentTo: maskEmail(user.email) };
+};
+
+/**
+ * Make a new code, save it on the account and send it by text or email.
+ * When a text can't be sent (Twilio not set up, account not approved yet,
+ * number refused) and the account has an email, the code is emailed instead
+ * and `fellBack` is true, so sign-up and password reset keep working.
+ * Throws only when neither way works. Returns where the code went (masked).
+ */
+const sendCode = async (
+  user: CodeTarget,
+  channel: CodeChannel,
+  purpose: 'verify' | 'reset' = user.verified ? 'reset' : 'verify',
+): Promise<CodeSent> => {
+  if (channel === 'email') return emailCode(user, purpose);
+
+  if (!user.phone) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'This account has no phone number. Please choose email instead.',
+    );
+  }
+
+  const fallBack = async (reason: unknown) => {
+    errorLogger.error('Text message failed, emailing the code instead', reason);
+    return { ...(await emailCode(user, purpose)), fellBack: true };
+  };
+
+  if (!smsHelper.isConfigured()) {
+    if (user.email) return fallBack('Twilio is not configured');
+    throw new ApiError(
+      StatusCodes.SERVICE_UNAVAILABLE,
+      'Text messages are not available right now. Please choose email instead.',
+    );
+  }
+
+  const otp = await saveCode(user._id, 'sms');
+  try {
+    await smsHelper.sendSms(user.phone, smsText(otp, purpose));
+  } catch (error) {
+    if (user.email) return fallBack(error);
+    throw new ApiError(
+      StatusCodes.BAD_GATEWAY,
+      "We couldn't send a text to this number. Check the number, or choose email instead.",
+    );
+  }
+  return { channel: 'sms', sentTo: maskPhone(user.phone) };
+};
+
+/** The message shown after a code is sent, e.g. "We sent a code to +233 ••• ••• 567." */
+const sentMessage = (sent: CodeSent, lead: string) => {
+  if (sent.fellBack) {
+    return `${lead} We couldn't send a text message right now, so we emailed your code to ${sent.sentTo}.`;
+  }
+  return `${lead} We sent your code to ${sent.sentTo}.`;
 };
 
 /**
@@ -104,23 +130,12 @@ const unverifiedAccountHandle = async (email: string, response: Response) => {
   const user = await User.findOne({ email });
   if (!user) throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
 
-  let sent: { channel: CodeChannel; sentTo: string };
-  const channel = preferredChannel(user);
-  try {
-    sent = await sendCode(user, channel, 'verify');
-  } catch (error) {
-    if (channel !== 'sms') throw error;
-    errorLogger.error('Verification text failed, emailing the code instead', error);
-    sent = await sendCode(user, 'email', 'verify');
-  }
+  const sent = await sendCode(user, preferredChannel(user), 'verify');
 
   response.status(400).json({
     success: false,
     statusCode: 400,
-    message:
-      sent.channel === 'sms'
-        ? `Account is not verified. We sent a verification code to ${sent.sentTo}.`
-        : 'Account is not verified. Please check your email for verification code.',
+    message: sentMessage(sent, 'Account is not verified.'),
     suggestRoute: '/api/v1/auth/verify-email',
     email,
     channel: sent.channel,
@@ -131,5 +146,6 @@ const unverifiedAccountHandle = async (email: string, response: Response) => {
 export const AuthHelper = {
   preferredChannel,
   sendCode,
+  sentMessage,
   unverifiedAccountHandle,
 };

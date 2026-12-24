@@ -30,6 +30,7 @@ import { RecurringRoutes } from '../app/modules/recurring/recurring.route';
 import { ReviewRoutes } from '../app/modules/review/review.route';
 import { JobAlertRoutes } from '../app/modules/jobAlert/jobAlert.route';
 import { WalletRoutes } from '../app/modules/wallet/wallet.route';
+import { PaymentRoutes } from '../app/modules/payment/payment.route';
 import { ChatRoutes } from '../app/modules/chat/chat.route';
 import { ReferralRoutes } from '../app/modules/referral/referral.route';
 import { SettingsRoutes } from '../app/modules/settings/settings.route';
@@ -41,6 +42,10 @@ import { ContactBlockRoutes } from '../app/modules/contactBlock/contactBlock.rou
 const router = express.Router();
 
 const apiRoutes = [
+  {
+    path: '/payments',
+    route: PaymentRoutes,
+  },
   {
     path: '/category',
     route: CategoryRoutes,

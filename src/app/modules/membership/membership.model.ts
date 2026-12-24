@@ -66,6 +66,10 @@ const membershipSchema = new Schema<IMembership, MembershipModel>(
       type: String,
       required: false,
     },
+    // Paystack plan for this membership, made on first Paystack purchase and
+    // re-made when the price or billing period changes.
+    paystackPlanCode: { type: String, default: null },
+    paystackPlanKey: { type: String, default: null },
     has_trial: {
       type: Boolean,
       default: false,

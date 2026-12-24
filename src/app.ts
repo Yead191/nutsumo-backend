@@ -11,6 +11,7 @@ import requestIp from 'request-ip';
 import { handleChunkUpload } from './helpers/handleChunkUpload';
 import { fileStreamHandler } from './helpers/fileStreamingHelper';
 import { handleStripeWebhook } from './webhooks/handleStripeWebhook';
+import { handlePaystackWebhook } from './webhooks/handlePaystackWebhook';
 const app = express();
 
 // HTTPS: TLS is terminated by the reverse proxy (nginx / Kong / load balancer).
@@ -23,7 +24,7 @@ app.use((req, res, next) => {
   if (secure) {
     // Browsers remember to use HTTPS for a year (only sent over HTTPS).
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  } else if (forceHttps && req.method === 'GET' && !req.path.startsWith('/api/stripe/webhook')) {
+  } else if (forceHttps && req.method === 'GET' && !req.path.startsWith('/api/stripe/webhook') && !req.path.startsWith('/api/paystack/webhook')) {
     return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -34,6 +35,8 @@ app.post(
   express.raw({ type: 'application/json' }),
   handleStripeWebhook,
 ); /// stripe webhook
+// Paystack webhook: raw body, signature checked with PAYSTACK_SECRET_KEY.
+app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), handlePaystackWebhook);
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 1000,

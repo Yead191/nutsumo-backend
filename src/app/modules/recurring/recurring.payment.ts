@@ -9,6 +9,7 @@ import { Booking } from '../booking/booking.model';
 import { BOOKING_PAYMENT_STATUSES } from '../booking/booking.constants';
 import { SettingsServices } from '../settings/settings.service';
 import { handleBookingPayment } from '../../../handlers/handleBookingPayment';
+import { PaystackServices } from '../payment/paystack.service';
 
 const money = (value: number) => Number((Number(value) || 0).toFixed(2));
 
@@ -87,8 +88,13 @@ export const saveCardFromPaymentIntent = async (userId: string, paymentIntentId:
   await storeCard(userId, customer, pm);
 };
 
-/** Checkout page (mode "setup") where the customer saves a card for auto-pay. */
-export const createCardSetupSession = async (userId: string) => {
+/**
+ * Page where the customer saves a card for auto-pay: Stripe Checkout (mode
+ * "setup"), or Paystack (a GH₵ 1 card check that is refunded straight away).
+ */
+export const createCardSetupSession = async (userId: string, requested?: unknown) => {
+  const provider = await SettingsServices.resolvePaymentProvider(requested);
+  if (provider === 'paystack') return PaystackServices.startCardSetup(userId);
   const customer = await ensureStripeCustomer(userId);
   const session = await stripe.checkout.sessions.create({
     mode: 'setup',
@@ -101,11 +107,24 @@ export const createCardSetupSession = async (userId: string) => {
   if (!session.url) {
     throw new ApiError(StatusCodes.INTERNAL_SERVER_ERROR, 'Could not open the card page');
   }
-  return { checkoutUrl: session.url, sessionId: session.id };
+  return { provider: 'stripe' as const, checkoutUrl: session.url, sessionId: session.id };
 };
 
 /** Saves the card from a completed setup page (webhook or app verify call). */
 export const saveCardFromSetupSession = async (sessionId: string, userId?: string) => {
+  if (sessionId?.startsWith('nts-card-')) {
+    // Paystack reference
+    if (!userId) throw new ApiError(StatusCodes.BAD_REQUEST, 'Sign in to save a card');
+    const result = await PaystackServices.verifyForUser(sessionId, userId);
+    if (result.type !== 'SAVE_CARD') throw new ApiError(StatusCodes.BAD_REQUEST, 'This is not a card setup payment');
+    if (!result.card) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        result.paid ? "This card can't be used for automatic payments. Please try another card." : 'The card was not saved yet',
+      );
+    }
+    return getSavedCard(userId);
+  }
   const session = await stripe.checkout.sessions.retrieve(sessionId, {
     expand: ['setup_intent', 'setup_intent.payment_method'],
   });
@@ -131,6 +150,7 @@ export const getSavedCard = async (userId: string) => {
   const p: any = (user as any)?.paymentProfile || {};
   if (!p.paymentMethodId) return null;
   return {
+    provider: p.provider === 'paystack' ? 'paystack' : 'stripe',
     brand: p.cardBrand,
     last4: p.cardLast4,
     expMonth: p.cardExpMonth,
@@ -142,7 +162,7 @@ export const getSavedCard = async (userId: string) => {
 export const removeSavedCard = async (userId: string) => {
   const user = await User.findById(userId).select('paymentProfile').lean();
   const pmId = (user as any)?.paymentProfile?.paymentMethodId;
-  if (pmId) {
+  if (pmId && !String(pmId).startsWith('paystack:')) {
     try {
       await stripe.paymentMethods.detach(pmId);
     } catch (error: any) {
@@ -159,6 +179,8 @@ export const removeSavedCard = async (userId: string) => {
         'paymentProfile.cardExpMonth': null,
         'paymentProfile.cardExpYear': null,
         'paymentProfile.savedAt': null,
+        'paymentProfile.provider': 'stripe',
+        'paymentProfile.paystackAuthorizationCode': null,
       },
     },
   );
@@ -176,6 +198,7 @@ export const chargeSavedCard = async (bookingId: string): Promise<string | null>
 
   const user = await User.findById(booking.customer).select('paymentProfile').lean();
   const profile: any = (user as any)?.paymentProfile || {};
+  if (profile.provider === 'paystack') return PaystackServices.chargeSavedCard(booking, profile);
   if (!profile.stripeCustomerId || !profile.paymentMethodId) return 'No saved card';
 
   try {

@@ -10,11 +10,14 @@ import { User } from '../user/user.model';
 import { NotificationServices } from '../notification/notification.service';
 import { emailHelper } from '../../../helpers/emailHelper';
 import { emailTemplate } from '../../../shared/emailTemplate';
+import { SettingsServices } from '../settings/settings.service';
+import { PaystackServices } from '../payment/paystack.service';
 
 const subscribePackage = async (
   user: JwtPayload,
   packageId: string,
   autoRenew: boolean = true,
+  requestedProvider?: unknown,
 ) => {
   const membership = await Membership.findOne({ _id: packageId });
   const userSubscription = await Subscription.findOne({
@@ -56,6 +59,17 @@ const subscribePackage = async (
     membership.has_trial &&
     membership.trial_period_days &&
     membership.trial_period_days > 0;
+
+  // Paystack (card, GHS): returns Paystack's checkout link instead of Stripe's.
+  const provider = await SettingsServices.resolvePaymentProvider(requestedProvider);
+  if (provider === 'paystack') {
+    return PaystackServices.startMembershipCheckout({
+      user: { id: user.id, email: user.email },
+      membership,
+      autoRenew: isAutoRenew,
+      trial: Boolean(shouldGiveTrial),
+    });
+  }
 
   const subscriptionCheckoutSession = await stripe.checkout.sessions.create({
     line_items: [
@@ -148,19 +162,22 @@ const cancelSubscription = async (
   const stripeSubscriptionId =
     subscription.trxId || subscription.payment_intent_id;
 
-  if (!stripeSubscriptionId) {
+  if (subscription.paymentProvider === 'paystack') {
+    // Paystack can only stop renewals; access lasts to end_date unless cancelled now.
+    await PaystackServices.cancelSubscription(subscription);
+  } else if (!stripeSubscriptionId) {
     throw new ApiError(
       StatusCodes.NOT_FOUND,
       'No valid Stripe subscription ID found!',
     );
-  }
-  if (cancelType === 'immediate') {
+  } else if (cancelType === 'immediate') {
     await stripe.subscriptions.cancel(stripeSubscriptionId);
   } else {
     await stripe.subscriptions.update(stripeSubscriptionId, {
       cancel_at_period_end: true,
     });
   }
+  subscription.auto_renew = false;
   subscription.status =
     cancelType === 'immediate' ? 'cancel' : 'cancel-pending';
   await subscription.save();

@@ -15,7 +15,10 @@ const createBookingCheckoutSession = catchAsync(
     const result = await BookingServices.createBookingCheckoutSession(
       bookingId,
       customerId,
-      { redeemPoints: req.body?.redeemPoints === true || req.body?.redeemPoints === 'true' },
+      {
+        redeemPoints: req.body?.redeemPoints === true || req.body?.redeemPoints === 'true',
+        provider: req.body?.provider,
+      },
     );
 
     return sendResponse(res, {
@@ -30,9 +33,10 @@ const createBookingCheckoutSession = catchAsync(
 // 2. Verify Booking Payment (Frontend redirect callback)
 const verifyBookingPayment = catchAsync(async (req: Request, res: Response) => {
   const sessionId = req.query.session_id as string;
+  const reference = (req.query.reference || req.query.trxref) as string | undefined;
   const userId = req.user?.id;
 
-  const result = await BookingServices.verifyBookingPayment(sessionId, userId);
+  const result = await BookingServices.verifyBookingPayment(sessionId, userId, reference);
 
   return sendResponse(res, {
     statusCode: StatusCodes.OK,

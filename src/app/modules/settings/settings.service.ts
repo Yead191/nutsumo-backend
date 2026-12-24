@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
 import { PlatformSettings } from './settings.model';
+import config from '../../../config';
+import { isPaystackConfigured } from '../../../helpers/paystack';
 import {
   CheckoutCurrency,
   IFeeSettings,
@@ -123,6 +125,44 @@ const withdrawalFeeFor = (amount: number, payouts: IPayoutSettings) => {
   return Math.min(amount, Math.round(fee * 100) / 100);
 };
 
+export type PaymentProvider = 'stripe' | 'paystack';
+
+/**
+ * Which payment providers customers can use right now: switched on in the
+ * admin settings and set up on the server.
+ */
+const getPaymentGateways = async (): Promise<Record<PaymentProvider, boolean>> => {
+  let payments: Partial<IPaymentSettings> = {};
+  try {
+    payments = (await loadSettings()).payments || {};
+  } catch {
+    // Settings unavailable: fall back to what the server has keys for.
+  }
+  return {
+    stripe: payments.stripeEnabled !== false && Boolean(config.stripe.secret_key),
+    paystack: payments.paystackEnabled !== false && isPaystackConfigured(),
+  };
+};
+
+/** The provider to use for a payment, or a clear error when it isn't available. */
+const resolvePaymentProvider = async (requested?: unknown): Promise<PaymentProvider> => {
+  const gateways = await getPaymentGateways();
+  if (requested === 'paystack' || requested === 'stripe') {
+    if (!gateways[requested]) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        requested === 'paystack'
+          ? 'Paystack payments are not available right now. Please pay by card.'
+          : 'Card payments through Stripe are not available right now. Please use Paystack.',
+      );
+    }
+    return requested;
+  }
+  if (gateways.stripe) return 'stripe';
+  if (gateways.paystack) return 'paystack';
+  throw new ApiError(StatusCodes.SERVICE_UNAVAILABLE, 'Online payments are not available right now.');
+};
+
 const getCheckoutCurrency = async (): Promise<CheckoutCurrency> => {
   try {
     const { payments } = await loadSettings();
@@ -176,7 +216,10 @@ const getPublicSettings = async () => {
       platformFeeRate: fees.platformFeeRate,
     },
     payouts: { ...DEFAULT_PAYOUT_SETTINGS, ...(settings.payouts || {}) },
-    payments: { checkoutCurrency: settings.payments?.checkoutCurrency || 'usd' },
+    payments: {
+      checkoutCurrency: settings.payments?.checkoutCurrency || 'usd',
+      gateways: await getPaymentGateways(),
+    },
     rewards: rewardsWithDefaults(settings.rewards),
     updatedAt: settings.updatedAt,
   };
@@ -195,7 +238,15 @@ const getAdminSettings = async () => {
     fees: feesWithoutVat(doc.fees),
     referral: referralWithDefaults(doc.referral),
     payouts: { ...DEFAULT_PAYOUT_SETTINGS, ...(doc.payouts || {}) },
-    payments: { checkoutCurrency: 'usd', ...(doc.payments || {}) },
+    payments: {
+      checkoutCurrency: 'usd',
+      stripeEnabled: true,
+      paystackEnabled: true,
+      ...(doc.payments || {}),
+      // Whether the server has the keys, so the admin knows why a switch has no effect.
+      stripeConfigured: Boolean(config.stripe.secret_key),
+      paystackConfigured: isPaystackConfigured(),
+    },
     rewards: rewardsWithDefaults(doc.rewards),
   };
 };
@@ -297,6 +348,8 @@ export const SettingsServices = {
   getPayoutSettings,
   withdrawalFeeFor,
   getCheckoutCurrency,
+  getPaymentGateways,
+  resolvePaymentProvider,
   getReferralSettings,
   getPublicSettings,
   getAdminSettings,

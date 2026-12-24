@@ -25,6 +25,8 @@ export type IMembership = {
   trial_period_days?: number;
   priceId: string;
   productId: string;
+  paystackPlanCode?: string | null;
+  paystackPlanKey?: string | null;
   paymentUrl: string;
   type: MembershipType;
   is_auto_renew?: boolean;

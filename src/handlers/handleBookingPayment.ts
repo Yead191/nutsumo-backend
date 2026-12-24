@@ -21,9 +21,21 @@ import { kafkaProducer } from '../tools/kafka/kafka-producers/kafka.producer';
 import { logger } from '../shared/logger';
 import { RewardServices } from '../app/modules/reward/reward.service';
 
-export const handleBookingPayment = async (
-  checkoutSession: Stripe.Checkout.Session,
-) => {
+/**
+ * A completed payment, whichever provider took it. A Stripe Checkout Session
+ * fits as-is; Paystack payments are passed with provider 'paystack', the
+ * transaction reference as `id`, and the amount in pesewas.
+ */
+export type PaidCheckout = Pick<Stripe.Checkout.Session, 'id'> & {
+  payment_intent?: Stripe.Checkout.Session['payment_intent'];
+  amount_total?: number | null;
+  payment_method_types?: string[];
+  metadata?: Record<string, string> | null;
+  provider?: 'stripe' | 'paystack';
+};
+
+export const handleBookingPayment = async (checkoutSession: PaidCheckout) => {
+  const provider = checkoutSession.provider || 'stripe';
   const metadata = checkoutSession?.metadata || {};
   const bookingId = metadata?.bookingId;
 
@@ -102,8 +114,13 @@ export const handleBookingPayment = async (
     // 3. Update Booking to ESCROW_HELD & CONFIRMED
     booking.paymentStatus = BOOKING_PAYMENT_STATUSES.ESCROW_HELD;
     booking.status = BOOKING_STATUSES.CONFIRMED;
-    booking.stripePaymentIntentId = paymentTxnId;
-    booking.stripeSessionId = checkoutSession.id;
+    booking.paymentProvider = provider;
+    if (provider === 'paystack') {
+      booking.paystackReference = checkoutSession.id;
+    } else {
+      booking.stripePaymentIntentId = paymentTxnId;
+      booking.stripeSessionId = checkoutSession.id;
+    }
     booking.paidAt = new Date();
 
     if (session) {
@@ -145,7 +162,10 @@ export const handleBookingPayment = async (
         typeof checkoutSession.payment_intent === 'string'
           ? checkoutSession.payment_intent
           : undefined,
-      payment_method: checkoutSession.payment_method_types?.[0] || 'card',
+      payment_method:
+        provider === 'paystack'
+          ? `paystack:${checkoutSession.payment_method_types?.[0] || 'card'}`
+          : checkoutSession.payment_method_types?.[0] || 'card',
       status: TRANSACTION_STATUS.SUCCESS,
       type: TRANSACTION_TYPE.CREDIT,
       category: TRANSACTION_CATEGORY.SERVICE,

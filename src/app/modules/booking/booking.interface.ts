@@ -104,6 +104,8 @@ export interface IBooking {
   // Stripe Payment Details
   stripeSessionId?: string;
   stripePaymentIntentId?: string;
+  paymentProvider?: 'stripe' | 'paystack';
+  paystackReference?: string | null;
   paidAt?: Date | null;
 
   // Milestones

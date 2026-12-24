@@ -65,6 +65,10 @@ const subscriptionSchema = new Schema<ISubscription, SubscriptionModel>(
       type: Boolean,
       default: true,
     },
+    paymentProvider: { type: String, enum: ['stripe', 'paystack'], default: 'stripe' },
+    paystackSubscriptionCode: { type: String, default: null, index: true },
+    paystackEmailToken: { type: String, default: null },
+    paystackPlanCode: { type: String, default: null },
   },
   { timestamps: true },
 );

@@ -18,6 +18,8 @@ import { emailTemplate } from '../shared/emailTemplate';
 
 export const handleMembershipCheckout = async (
   checkoutSession: Stripe.Checkout.Session | Stripe.Subscription | any,
+  /** Paystack purchases say directly whether this was a trial (no Stripe subscription to read). */
+  paystack?: { isTrial: boolean; planCode?: string | null },
 ) => {
   const maxRetries = 3;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -148,7 +150,9 @@ export const handleMembershipCheckout = async (
     }
 
     // Accurately determine if this specific purchase received a trial from Stripe
-    const isTrial = stripeSubscription
+    const isTrial = paystack
+      ? paystack.isTrial
+      : stripeSubscription
       ? stripeSubscription.status === 'trialing' ||
         Boolean(
           stripeSubscription.trial_end &&
@@ -206,6 +210,8 @@ export const handleMembershipCheckout = async (
           trial_period_days: trialDays,
           trial_end_date: trialEndDate,
           auto_renew: autoRenew,
+          paymentProvider: paystack ? 'paystack' : 'stripe',
+          paystackPlanCode: paystack?.planCode || null,
         },
       ],
       { session: mongoSession },

@@ -41,6 +41,11 @@ export default {
     webhook_secret: process.env.WEBHOOK_SECRET,
     connect_country: process.env.STRIPE_CONNECT_COUNTRY || 'GH',
   },
+  // Paystack (Ghana: cards and mobile money, in GHS). Webhooks are signed with the secret key.
+  paystack: {
+    secretKey: process.env.PAYSTACK_SECRET_KEY || '',
+    publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
+  },
 
   redis: {
     host: process.env.REDIS_HOST,

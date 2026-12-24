@@ -42,6 +42,8 @@ const updateSettingsZodSchema = z.object({
       payments: z
         .object({
           checkoutCurrency: z.enum(['usd', 'ghs']).optional(),
+          stripeEnabled: z.boolean().optional(),
+          paystackEnabled: z.boolean().optional(),
         })
         .strict()
         .optional(),

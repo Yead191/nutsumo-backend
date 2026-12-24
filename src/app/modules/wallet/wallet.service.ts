@@ -20,6 +20,7 @@ import { Portfolio } from '../portfolio/portfolio.model';
 import { Notification } from '../notification/notification.model';
 import { IPayoutDestination } from './wallet.interface';
 import { SettingsServices } from '../settings/settings.service';
+import { MOMO_BANK_CODES, newTransferReference, paystack, toPesewas } from '../../../helpers/paystack';
 
 /** @deprecated Fallback only; the live minimum is an admin setting (settings.payouts). */
 export const MIN_WITHDRAWAL = 10;
@@ -69,6 +70,7 @@ const getMine = async (artisanId: string) => {
       Withdrawal.find({ artisan: artisanId }).sort({ createdAt: -1 }).limit(8),
       User.findById(artisanId).select('stripeAccountInfo'),
     ]);
+  const gateways = await SettingsServices.getPaymentGateways();
 
   return {
     available: roundMoney(wallet.available),
@@ -83,6 +85,10 @@ const getMine = async (artisanId: string) => {
     withdrawalFeeRate: payouts.withdrawalFeeRate,
     completedJobs,
     stripeConnected: isStripeConnected(artisanUser?.stripeAccountInfo),
+    destination: wallet.destination || null,
+    // Paystack sends withdrawals to the saved mobile money or bank account.
+    paystackPayouts: gateways.paystack,
+    paystackReady: gateways.paystack && paystackDestinationProblem(wallet.destination) === null,
     ledger,
     withdrawals,
   };
@@ -110,6 +116,7 @@ const saveDestination = async (
           accountName: payload.accountName.trim(),
           bankName: payload.bankName?.trim(),
           accountNumber: payload.accountNumber?.trim(),
+          bankCode: payload.bankCode?.trim() || undefined,
         }
       : {
           method: 'MOMO',
@@ -218,6 +225,51 @@ const creditReferralReward = async (params: {
   return { alreadyCredited: false, amount };
 };
 
+/* ------------------------------------------------------- Paystack payouts */
+
+/** Ghana numbers as Paystack mobile money expects them: 0XXXXXXXXX. */
+const localMomoNumber = (raw?: string) => {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.startsWith('233') && digits.length === 12) return `0${digits.slice(3)}`;
+  return digits;
+};
+
+/** Why this payout account can't receive a Paystack transfer, or null when it can. */
+const paystackDestinationProblem = (destination?: IPayoutDestination | null) => {
+  if (!destination?.accountName) return 'Add your mobile money or bank account first.';
+  if (destination.method === 'MOMO') {
+    if (!destination.momoNetwork || !MOMO_BANK_CODES[destination.momoNetwork]) return 'Choose your mobile money network.';
+    if (localMomoNumber(destination.momoNumber).length !== 10) return 'Check your mobile money number.';
+    return null;
+  }
+  if (!destination.bankCode) return 'Choose your bank from the list so Paystack can pay into it.';
+  if (!destination.accountNumber) return 'Add your bank account number.';
+  return null;
+};
+
+/** The Paystack transfer recipient for this payout account, made once and kept on the wallet. */
+const ensurePaystackRecipient = async (artisanId: string, destination: IPayoutDestination) => {
+  if (destination.paystackRecipientCode) return destination.paystackRecipientCode;
+  const isMomo = destination.method === 'MOMO';
+  const recipient = await paystack.createRecipient({
+    type: isMomo ? 'mobile_money' : 'ghipss',
+    name: destination.accountName,
+    account_number: isMomo ? localMomoNumber(destination.momoNumber) : String(destination.accountNumber),
+    bank_code: isMomo ? MOMO_BANK_CODES[destination.momoNetwork as string] : String(destination.bankCode),
+    description: `Nutsumo professional ${artisanId}`,
+  });
+  await ArtisanWallet.updateOne(
+    { user: artisanId },
+    { $set: { 'destination.paystackRecipientCode': recipient.recipient_code } },
+  );
+  return recipient.recipient_code;
+};
+
+const describeDestination = (d?: IPayoutDestination | null) =>
+  d?.method === 'MOMO'
+    ? `${d.momoNetwork === 'VODAFONE' ? 'Telecel' : d.momoNetwork || ''} mobile money ${localMomoNumber(d.momoNumber).replace(/^(\d{3})\d+(\d{3})$/, '$1•••$2')}`
+    : `${d?.bankName || 'bank'} account`;
+
 const restoreWithdrawal = async (
   artisanId: Types.ObjectId | string,
   withdrawalId: string,
@@ -244,7 +296,7 @@ const restoreWithdrawal = async (
   });
 };
 
-const withdraw = async (artisanId: string, rawAmount: number) => {
+const withdraw = async (artisanId: string, rawAmount: number, requestedMethod?: unknown) => {
   const amount = roundMoney(rawAmount);
   const [payouts, currency] = await Promise.all([
     SettingsServices.getPayoutSettings(),
@@ -269,15 +321,39 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'This amount does not cover the withdrawal fee.');
   }
 
-  await ensureWallet(artisanId);
-  const artisanUser = await User.findById(artisanId).select(
-    'name stripeAccountInfo',
-  );
+  const walletDoc = await ensureWallet(artisanId);
+  const [artisanUser, gateways] = await Promise.all([
+    User.findById(artisanId).select('name stripeAccountInfo'),
+    SettingsServices.getPaymentGateways(),
+  ]);
   const accountId = artisanUser?.stripeAccountInfo?.accountId;
-  if (!accountId || !isStripeConnected(artisanUser?.stripeAccountInfo)) {
+  const stripeReady = Boolean(accountId && isStripeConnected(artisanUser?.stripeAccountInfo));
+  const destination = walletDoc.destination || null;
+
+  // Paystack pays the saved mobile money / bank account; Stripe pays the connected account.
+  // Without a choice: Paystack when the account is set up for it, else Stripe.
+  const method: 'PAYSTACK' | 'STRIPE' =
+    requestedMethod === 'PAYSTACK' || requestedMethod === 'STRIPE'
+      ? requestedMethod
+      : gateways.paystack && !paystackDestinationProblem(destination)
+        ? 'PAYSTACK'
+        : 'STRIPE';
+
+  let recipientCode = '';
+  if (method === 'PAYSTACK') {
+    if (!gateways.paystack) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Paystack payouts are not available right now.');
+    }
+    const problem = paystackDestinationProblem(destination);
+    if (problem) throw new ApiError(StatusCodes.BAD_REQUEST, problem);
+    // Made before any money moves, so a wrong account number fails without touching the balance.
+    recipientCode = await ensurePaystackRecipient(artisanId, destination!);
+  } else if (!stripeReady) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
-      'Connect Stripe from your profile before withdrawing.',
+      gateways.paystack
+        ? 'Add your mobile money or bank account, or connect Stripe, before withdrawing.'
+        : 'Connect Stripe from your profile before withdrawing.',
     );
   }
 
@@ -299,8 +375,10 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
     fee,
     netAmount,
     status: 'PROCESSING',
-    method: 'STRIPE',
+    method,
+    ...(method === 'PAYSTACK' ? { destination } : {}),
   });
+  const where = method === 'PAYSTACK' ? describeDestination(destination) : 'Stripe';
 
   await WalletLedger.create({
     artisan: artisanId,
@@ -309,15 +387,19 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
     balanceAfter: roundMoney(debited.available),
     withdrawal: withdrawal._id,
     idempotencyKey: `withdraw:${withdrawal._id.toString()}`,
-    note: fee > 0 ? `Withdrawal to Stripe (fee GH₵ ${fee.toFixed(2)})` : 'Withdrawal to Stripe',
+    note: fee > 0 ? `Withdrawal to ${where} (fee GH₵ ${fee.toFixed(2)})` : `Withdrawal to ${where}`,
   });
+
+  if (method === 'PAYSTACK') {
+    return sendPaystackWithdrawal(withdrawal, artisanId, recipientCode, { amount, fee, netAmount, where });
+  }
 
   try {
     const transfer = await stripe.transfers.create(
       {
         amount: Math.round(netAmount * 100),
         currency,
-        destination: accountId,
+        destination: accountId as string,
         description: `Nutsumo withdrawal ${withdrawal._id.toString()}`,
         metadata: {
           withdrawalId: withdrawal._id.toString(),
@@ -368,6 +450,111 @@ const withdraw = async (artisanId: string, rawAmount: number) => {
   return withdrawal;
 };
 
+const markWithdrawalPaid = async (withdrawal: any, note: string) => {
+  const updated = await Withdrawal.findOneAndUpdate(
+    { _id: withdrawal._id, status: { $in: ['PROCESSING', 'REQUESTED'] } },
+    { $set: { status: 'PAID', settledAt: new Date() } },
+    { new: true },
+  );
+  if (!updated) return; // already settled (webhook and the request both got here)
+  await ArtisanWallet.updateOne({ user: updated.artisan }, { $inc: { lifetimeWithdrawn: updated.amount } });
+  await NotificationServices.createNotification({
+    receiver: updated.artisan,
+    title: 'Withdrawal sent',
+    message: note,
+    refId: updated._id,
+    path: '/pro',
+    seen: false,
+  });
+};
+
+const markWithdrawalFailed = async (withdrawal: any, reason: string) => {
+  const updated = await Withdrawal.findOneAndUpdate(
+    { _id: withdrawal._id, status: { $in: ['PROCESSING', 'REQUESTED'] } },
+    { $set: { status: 'FAILED', failureReason: reason, settledAt: new Date() } },
+    { new: true },
+  );
+  if (!updated) return;
+  await restoreWithdrawal(updated.artisan, updated._id.toString(), updated.amount, `${reason} Balance restored.`);
+  await NotificationServices.createNotification({
+    receiver: updated.artisan,
+    title: 'Withdrawal returned',
+    message: `GH₵ ${Number(updated.amount).toFixed(2)} is back in your Nutsumo balance. ${reason}`,
+    refId: updated._id,
+    path: '/pro',
+    seen: false,
+  });
+};
+
+/**
+ * Sends a withdrawal through Paystack Transfers. Paystack may finish it at
+ * once or later (transfer.success / transfer.failed webhooks).
+ */
+const sendPaystackWithdrawal = async (
+  withdrawal: any,
+  artisanId: string,
+  recipientCode: string,
+  info: { amount: number; fee: number; netAmount: number; where: string },
+) => {
+  const reference = newTransferReference();
+  withdrawal.reference = reference;
+  await withdrawal.save();
+  const sentNote =
+    info.fee > 0
+      ? `GH₵ ${info.netAmount.toFixed(2)} was sent to your ${info.where} (GH₵ ${info.fee.toFixed(2)} withdrawal fee).`
+      : `GH₵ ${info.amount.toFixed(2)} was sent to your ${info.where}.`;
+
+  let transfer;
+  try {
+    transfer = await paystack.initiateTransfer({
+      amount: toPesewas(info.netAmount),
+      recipient: recipientCode,
+      reference,
+      reason: `Nutsumo withdrawal ${withdrawal._id.toString()}`,
+    });
+  } catch (error: any) {
+    logger.warn(`[Wallet] Paystack transfer failed: ${error?.message}`);
+    await markWithdrawalFailed(withdrawal, 'Paystack could not send this withdrawal.');
+    throw new ApiError(
+      StatusCodes.BAD_GATEWAY,
+      `${error?.message || 'Paystack could not send this withdrawal.'} Your balance was restored.`,
+    );
+  }
+
+  await Withdrawal.updateOne({ _id: withdrawal._id }, { $set: { transferId: transfer.transfer_code || '' } });
+  if (transfer.status === 'success') {
+    await markWithdrawalPaid(withdrawal, sentNote);
+  } else if (transfer.status === 'failed' || transfer.status === 'reversed') {
+    await markWithdrawalFailed(withdrawal, 'Paystack could not send this withdrawal.');
+    throw new ApiError(StatusCodes.BAD_GATEWAY, 'Paystack could not send this withdrawal. Your balance was restored.');
+  } else if (transfer.status === 'otp') {
+    // The Paystack account asks for an OTP on each transfer: someone must approve it there.
+    logger.warn(`[Wallet] Paystack transfer ${reference} is waiting for OTP approval in the Paystack dashboard`);
+  }
+  // pending / received / otp: stays PROCESSING until Paystack's webhook.
+  return Withdrawal.findById(withdrawal._id);
+};
+
+/** Paystack transfer webhook (or a manual re-check): settle the withdrawal by its reference. */
+const syncPaystackTransfer = async (reference: string) => {
+  if (!reference) return;
+  const withdrawal = await Withdrawal.findOne({ method: 'PAYSTACK', reference });
+  if (!withdrawal || (withdrawal.status !== 'PROCESSING' && withdrawal.status !== 'REQUESTED')) return;
+  const transfer = await paystack.verifyTransfer(reference);
+  const net = Number(withdrawal.netAmount ?? withdrawal.amount);
+  if (transfer.status === 'success') {
+    await markWithdrawalPaid(
+      withdrawal,
+      `GH₵ ${net.toFixed(2)} was sent to your ${describeDestination(withdrawal.destination)}.`,
+    );
+  } else if (transfer.status === 'failed' || transfer.status === 'reversed') {
+    await markWithdrawalFailed(
+      withdrawal,
+      transfer.status === 'reversed' ? 'The transfer was reversed by the bank or network.' : 'Paystack could not send this withdrawal.',
+    );
+  }
+};
+
 const listWithdrawalsAdmin = async (query: {
   status?: string;
   page?: string;
@@ -411,10 +598,10 @@ const settleWithdrawal = async (
       `This withdrawal is already ${withdrawal.status}.`,
     );
   }
-  if (withdrawal.method === 'STRIPE') {
+  if (withdrawal.method === 'STRIPE' || withdrawal.method === 'PAYSTACK') {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
-      'Stripe withdrawals are settled by the payout provider.',
+      `${withdrawal.method === 'STRIPE' ? 'Stripe' : 'Paystack'} withdrawals are settled by the payout provider.`,
     );
   }
 
@@ -883,6 +1070,7 @@ export const WalletServices = {
   withdraw,
   listWithdrawalsAdmin,
   settleWithdrawal,
+  syncPaystackTransfer,
   openStripeAccount,
   syncStripeAccount,
   persistStripeAccount,

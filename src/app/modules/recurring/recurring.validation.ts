@@ -49,7 +49,10 @@ const autoPay = z.object({
 });
 
 const verifyCard = z.object({
-  body: z.object({ sessionId: z.string({ required_error: 'sessionId is required' }).min(5) }),
+  // Stripe returns session_id; Paystack returns reference. Either is accepted.
+  body: z
+    .object({ sessionId: z.string().min(5).optional(), reference: z.string().min(5).optional() })
+    .refine(b => b.sessionId || b.reference, 'sessionId or reference is required'),
 });
 
 export const RecurringValidation = { rebook, respond, reschedule, cancel, autoPay, verifyCard };

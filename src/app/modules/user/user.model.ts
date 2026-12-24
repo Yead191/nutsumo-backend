@@ -168,6 +168,11 @@ const userSchema = new Schema<IUser, UserModal>(
       cardExpMonth: { type: Number, default: null },
       cardExpYear: { type: Number, default: null },
       savedAt: { type: Date, default: null },
+      // Which provider holds the saved card for auto-pay.
+      provider: { type: String, enum: ['stripe', 'paystack'], default: 'stripe' },
+      paystackAuthorizationCode: { type: String, default: null },
+      paystackEmail: { type: String, default: null },
+      paystackCustomerCode: { type: String, default: null },
     },
 
     stripeAccountInfo: {

@@ -22,6 +22,10 @@ const destinationSchema = new Schema(
       enum: ['MTN', 'VODAFONE', 'AIRTELTIGO'],
     },
     momoNumber: { type: String, trim: true },
+    // Paystack bank code for BANK (from GET /wallet/paystack/banks).
+    bankCode: { type: String, trim: true },
+    // Paystack transfer recipient, made on the first Paystack withdrawal.
+    paystackRecipientCode: { type: String },
   },
   { _id: false },
 );
@@ -86,7 +90,7 @@ const withdrawalSchema = new Schema<IWithdrawal, WithdrawalModel>(
     },
     method: {
       type: String,
-      enum: ['BANK', 'MOMO', 'STRIPE'],
+      enum: ['BANK', 'MOMO', 'STRIPE', 'PAYSTACK'],
       required: true,
     },
     destination: { type: destinationSchema, default: undefined },

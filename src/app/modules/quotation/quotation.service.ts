@@ -27,6 +27,7 @@ import config from '../../../config';
 import { ArtisanReliability } from '../artisanReliability/artisanReliability.service';
 import { RecurringPayments } from '../recurring/recurring.payment';
 import { SettingsServices } from '../settings/settings.service';
+import { PaystackServices } from '../payment/paystack.service';
 import { assertNoContactInfo } from '../../../shared/contactPrivacy';
 
 // Helper to generate human-readable unique booking number
@@ -459,7 +460,7 @@ const withdrawQuotation = async (quotationId: string, artisanId: string) => {
 /**
  * ACCEPT QUOTATION (CUSTOMER - ATOMIC TRANSACTION)
  */
-const acceptQuotation = async (quotationId: string, customerId: string) => {
+const acceptQuotation = async (quotationId: string, customerId: string, provider?: unknown) => {
   let session: mongoose.ClientSession | null = null;
   let useTransaction = false;
 
@@ -634,65 +635,83 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
     // released, so the customer always pays the full quoted amount.
     const amountPayable = quotation.proposedAmount;
 
-    // 7. Generate Stripe Checkout Session for Immediate Escrow Payment
+    // 7. Checkout for the escrow payment, with the provider the customer chose
+    //    (Paystack or Stripe). If it can't be opened, they pay from the booking page.
     let checkoutUrl: string | null = null;
+    let paymentProvider: 'stripe' | 'paystack' | null = null;
+    // Stripe session id or Paystack reference, so apps can verify after checkout.
+    let paymentReference: string | null = null;
     try {
       const [customerUser, artisanUser] = await Promise.all([
         User.findById(customerId).select('name email phone'),
         User.findById(quotation.artisan).select('name email phone'),
       ]);
 
-      const checkoutCurrency = await SettingsServices.getCheckoutCurrency();
-      const line_items = [
-        {
-          price_data: {
-            currency: checkoutCurrency,
-            product_data: {
-              name: `Booking #${bookingNumber} - ${job.title}`,
-              description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${job.title}"${
-                amountPayable < quotation.proposedAmount
-                  ? ` (referral discount ${(quotation.proposedAmount - amountPayable).toFixed(2)} applied)`
-                  : ''
-              }`,
-            },
-            unit_amount: Math.round(amountPayable * 100),
-          },
-          quantity: 1,
-        },
-      ];
-
-      const stripeSession = await stripe.checkout.sessions.create({
-        payment_method_types: ['card'],
-        line_items,
-        mode: 'payment',
-        success_url: `${config.frontend_url}/payment/success?bookingId=${bookingDoc._id}&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${config.frontend_url}/payment/cancel?bookingId=${bookingDoc._id}`,
-        // Recurring jobs keep the card so later visits can be paid automatically.
-        ...(await RecurringPayments.checkoutCustomerParams(
-          customerId,
-          customerUser?.email,
+      paymentProvider = await SettingsServices.resolvePaymentProvider(provider);
+      if (paymentProvider === 'paystack') {
+        const started = await PaystackServices.startBookingCheckout(
+          bookingDoc,
+          customerUser,
           !!(job as any).recurrence?.frequency,
-        )),
-        metadata: {
-          type: 'BOOKING_ESCROW_PAYMENT',
-          bookingId: bookingDoc._id.toString(),
-          jobId: job._id.toString(),
-          customerId: customerId.toString(),
-          artisanId: quotation.artisan.toString(),
-          bookingNumber,
-        },
-      });
+        );
+        checkoutUrl = started.checkoutUrl;
+        paymentReference = started.reference;
+        (bookingDoc as any).paymentProvider = 'paystack';
+        (bookingDoc as any).paystackReference = started.reference;
+      } else {
+        const checkoutCurrency = await SettingsServices.getCheckoutCurrency();
+        const line_items = [
+          {
+            price_data: {
+              currency: checkoutCurrency,
+              product_data: {
+                name: `Booking #${bookingNumber} - ${job.title}`,
+                description: `Escrow payment for ${artisanUser?.name || 'Artisan'}'s service on "${job.title}"${
+                  amountPayable < quotation.proposedAmount
+                    ? ` (referral discount ${(quotation.proposedAmount - amountPayable).toFixed(2)} applied)`
+                    : ''
+                }`,
+              },
+              unit_amount: Math.round(amountPayable * 100),
+            },
+            quantity: 1,
+          },
+        ];
 
-      if (stripeSession?.url) {
-        checkoutUrl = stripeSession.url;
-        await Booking.findByIdAndUpdate(bookingDoc._id, {
-          stripeSessionId: stripeSession.id,
+        const stripeSession = await stripe.checkout.sessions.create({
+          payment_method_types: ['card'],
+          line_items,
+          mode: 'payment',
+          success_url: `${config.frontend_url}/payment/success?bookingId=${bookingDoc._id}&session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${config.frontend_url}/payment/cancel?bookingId=${bookingDoc._id}`,
+          // Recurring jobs keep the card so later visits can be paid automatically.
+          ...(await RecurringPayments.checkoutCustomerParams(
+            customerId,
+            customerUser?.email,
+            !!(job as any).recurrence?.frequency,
+          )),
+          metadata: {
+            type: 'BOOKING_ESCROW_PAYMENT',
+            bookingId: bookingDoc._id.toString(),
+            jobId: job._id.toString(),
+            customerId: customerId.toString(),
+            artisanId: quotation.artisan.toString(),
+            bookingNumber,
+          },
         });
-        bookingDoc.stripeSessionId = stripeSession.id;
+
+        if (stripeSession?.url) {
+          checkoutUrl = stripeSession.url;
+          await Booking.findByIdAndUpdate(bookingDoc._id, {
+            stripeSessionId: stripeSession.id,
+          });
+          bookingDoc.stripeSessionId = stripeSession.id;
+          paymentReference = stripeSession.id;
+        }
       }
-    } catch (stripeErr: any) {
+    } catch (checkoutErr: any) {
       logger.warn(
-        `[Stripe] Could not create immediate checkout session: ${stripeErr?.message}`,
+        `[Checkout] Could not create immediate ${paymentProvider || ''} checkout: ${checkoutErr?.message}`,
       );
     }
 
@@ -790,6 +809,8 @@ const acceptQuotation = async (quotationId: string, customerId: string) => {
       booking: bookingDoc,
       job,
       checkoutUrl,
+      paymentProvider: checkoutUrl ? paymentProvider : null,
+      paymentReference,
     };
   } catch (error) {
     if (useTransaction && session) {

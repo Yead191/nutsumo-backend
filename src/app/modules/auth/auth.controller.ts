@@ -3,6 +3,7 @@ import { StatusCodes } from 'http-status-codes';
 import catchAsync from '../../../shared/catchAsync';
 import sendResponse from '../../../shared/sendResponse';
 import { AuthService } from './auth.service';
+import { AuthHelper } from './auth.helper';
 import { getSingleFilePath } from '../../../shared/getFilePath';
 import { ReferralServices } from '../referral/referral.service';
 
@@ -44,10 +45,7 @@ const forgetPassword = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
-    message:
-      result.channel === 'sms'
-        ? `We have sent a one-time passcode (OTP) to ${result.sentTo}.`
-        : 'Please check your email. We have sent you a one-time passcode (OTP).',
+    message: AuthHelper.sentMessage(result, 'Reset code sent.'),
     data: result,
   });
 });
@@ -87,10 +85,7 @@ const registerUser = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
-    message:
-      sentTo?.channel === 'sms'
-        ? `Account created. We sent a verification code to ${sentTo.sentTo}.`
-        : 'Account created. Please check your email for the verification code.',
+    message: sentTo ? AuthHelper.sentMessage(sentTo, 'Account created.') : 'Account created.',
     data: result,
   });
 });

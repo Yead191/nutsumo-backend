@@ -206,6 +206,9 @@ const bookingSchema = new Schema<IBooking, BookingModel>(
       default: null,
       index: true,
     },
+    // Which provider the customer paid with; refunds go back the same way.
+    paymentProvider: { type: String, enum: ['stripe', 'paystack'], default: 'stripe' },
+    paystackReference: { type: String, default: null, index: true },
     paidAt: {
       type: Date,
       default: null,

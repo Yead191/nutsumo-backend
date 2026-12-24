@@ -3,7 +3,7 @@ import { Model, Types } from 'mongoose';
 export type PayoutDestinationMethod = 'BANK' | 'MOMO';
 export type MomoNetwork = 'MTN' | 'VODAFONE' | 'AIRTELTIGO';
 export type WithdrawalStatus = 'REQUESTED' | 'PROCESSING' | 'PAID' | 'FAILED';
-export type WithdrawalMethod = 'BANK' | 'MOMO' | 'STRIPE';
+export type WithdrawalMethod = 'BANK' | 'MOMO' | 'STRIPE' | 'PAYSTACK';
 export type LedgerEntryType =
   | 'CREDIT_RELEASE'
   | 'DEBIT_WITHDRAW'
@@ -17,6 +17,8 @@ export interface IPayoutDestination {
   accountNumber?: string;
   momoNetwork?: MomoNetwork;
   momoNumber?: string;
+  bankCode?: string;
+  paystackRecipientCode?: string;
 }
 
 export interface IArtisanWallet {

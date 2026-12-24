@@ -55,14 +55,16 @@ const syncStripe = catchAsync(async (req: Request, res: Response) => {
 });
 
 const withdraw = catchAsync(async (req: Request, res: Response) => {
-  const result = await WalletServices.withdraw(req.user.id, req.body.amount);
+  const result = await WalletServices.withdraw(req.user.id, req.body.amount, req.body.method);
   return sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
     message:
-      result.status === 'PAID'
+      result?.status === 'PAID'
         ? 'Withdrawal sent'
-        : 'Withdrawal requested. It will be paid to your saved account.',
+        : result?.method === 'PAYSTACK'
+          ? 'Withdrawal is on its way. Paystack is sending it to your account.'
+          : 'Withdrawal requested. It will be paid to your saved account.',
     data: result,
   });
 });

@@ -61,7 +61,8 @@ const resolveDisputeValidationSchema = z.object({
       .trim()
       .min(5, 'Explain the decision (at least 5 characters)')
       .max(2000),
-    refundMethod: z.enum(['STRIPE', 'MANUAL']).optional(),
+    // STRIPE/PAYSTACK: back through the provider the customer paid with. MANUAL: already sent.
+    refundMethod: z.enum(['STRIPE', 'PAYSTACK', 'MANUAL']).optional(),
     refundReference: z.string().trim().max(200).optional(),
   }),
 });

@@ -4,7 +4,8 @@ import { Types } from 'mongoose';
 import config from '../../../config';
 import ApiError from '../../../errors/ApiError';
 import { logger } from '../../../shared/logger';
-import { userRoom } from '../chat/chat.constants';
+import { SUPPORT_PARTICIPANT, userRoom } from '../chat/chat.constants';
+import { USER_ROLES } from '../../../enums/user';
 import { Conversation } from '../chat/chat.model';
 import { Booking } from '../booking/booking.model';
 import { BOOKING_STATUSES } from '../booking/booking.constants';
@@ -22,6 +23,17 @@ import {
 import { Call, ICall } from './call.model';
 
 const PARTY_FIELDS = 'name image role';
+
+const isStaffRole = (role?: string) => role === USER_ROLES.ADMIN || role === USER_ROLES.SUPER_ADMIN;
+
+/**
+ * Staff call people on behalf of the Nutsumo team: the person sees
+ * "Nutsumo Support", as in the support chat, never the staff member's name.
+ */
+const showAsSupport = <T extends Record<string, any> | null | undefined>(party: T): T =>
+  party && isStaffRole(party.role)
+    ? ({ ...party, name: SUPPORT_PARTICIPANT.name, image: SUPPORT_PARTICIPANT.image, role: SUPPORT_PARTICIPANT.role } as T)
+    : party;
 
 const emitTo = (userIds: Array<string | Types.ObjectId>, event: string, payload: unknown) => {
   const io = global.socketServer;
@@ -42,8 +54,8 @@ const toClient = async (callId: Types.ObjectId | string) => {
     _id: call._id,
     type: call.type,
     status: call.status,
-    caller: call.caller,
-    callee: call.callee,
+    caller: showAsSupport(call.caller as any),
+    callee: showAsSupport(call.callee as any),
     conversation: call.conversation,
     booking: booking ? { _id: booking._id, bookingNumber: booking.bookingNumber } : null,
     context: booking?.job?.title || null,
@@ -87,8 +99,22 @@ const getIceServers = (userId: string) => {
  * Who may call whom: the two users must share a chat conversation or a
  * booking that was not cancelled. Phone numbers are never exchanged; the
  * call runs inside Nutsumo.
+ *
+ * Staff (admins with the "support" section) may call any customer or
+ * professional, as the Nutsumo team. People can't call staff.
  */
 const canCall = async (a: string, b: string) => {
+  const [caller, callee] = await Promise.all([
+    User.findById(a).select('role staffPermissions').lean(),
+    User.findById(b).select('role').lean(),
+  ]);
+  if (!caller || !callee) return false;
+  if (isStaffRole(callee.role)) return false;
+  if (isStaffRole(caller.role)) {
+    const sections = (caller as any).staffPermissions as string[] | undefined;
+    return caller.role === USER_ROLES.SUPER_ADMIN || !Array.isArray(sections) || sections.includes('support');
+  }
+
   const [conversation, booking] = await Promise.all([
     Conversation.exists({ participants: { $all: [a, b] } }),
     Booking.exists({
@@ -125,22 +151,26 @@ const isBusy = async (userId: string) => {
   );
 };
 
+/** Opens the person's chat with the Nutsumo team (same path as support replies). */
+const supportPath = (conversationId?: unknown) => (conversationId ? `/chat/${conversationId}` : messagesPath(undefined));
+
 const messagesPath = (role: string | undefined, conversationId?: unknown) =>
   `${role === 'ARTISAN' ? '/pro/messages' : '/account/messages'}${conversationId ? `?c=${conversationId}` : ''}`;
 
 const notifyMissed = async (call: ICall) => {
   try {
     const [caller, callee] = await Promise.all([
-      User.findById(call.caller).select('name').lean(),
+      User.findById(call.caller).select('name role').lean(),
       User.findById(call.callee).select('role').lean(),
     ]);
+    const fromSupport = isStaffRole(caller?.role);
     await NotificationServices.createNotification({
       receiver: call.callee,
       sender: call.caller,
       title: 'Missed call',
-      message: `${caller?.name || 'Someone'} tried to ${call.type === 'VIDEO' ? 'video ' : ''}call you on Nutsumo.`,
+      message: `${fromSupport ? SUPPORT_PARTICIPANT.name : caller?.name || 'Someone'} tried to ${call.type === 'VIDEO' ? 'video ' : ''}call you on Nutsumo.`,
       refId: call._id as Types.ObjectId,
-      path: messagesPath(callee?.role, call.conversation),
+      path: fromSupport ? supportPath(call.conversation) : messagesPath(callee?.role, call.conversation),
       seen: false,
       type: 'CALL',
     } as any);
@@ -213,8 +243,11 @@ const startCall = async (
     throw new ApiError(StatusCodes.CONFLICT, 'BUSY');
   }
 
-  const conversation =
-    payload.conversationId && Types.ObjectId.isValid(payload.conversationId)
+  // A staff call belongs to the person's support chat; other calls to the pair's own chat.
+  const callerRole = (await User.findById(callerId).select('role').lean())?.role;
+  const conversation = isStaffRole(callerRole)
+    ? (await Conversation.findOne({ kind: 'SUPPORT', supportUser: calleeId }).select('_id').lean())?._id || null
+    : payload.conversationId && Types.ObjectId.isValid(payload.conversationId)
       ? payload.conversationId
       : (await Conversation.findOne({ participants: { $all: [callerId, calleeId] } })
           .sort({ lastMessageAt: -1 })
@@ -339,6 +372,8 @@ const getHistory = async (userId: string, query: Record<string, unknown>) => {
   return {
     calls: rows.map(c => ({
       ...c,
+      caller: showAsSupport(c.caller as any),
+      callee: showAsSupport(c.callee as any),
       direction: String((c.caller as any)?._id || c.caller) === userId ? 'OUTGOING' : 'INCOMING',
     })),
     pagination: { total, page, limit, totalPage: Math.ceil(total / limit) || 1 },

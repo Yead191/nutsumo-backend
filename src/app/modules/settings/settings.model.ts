@@ -52,6 +52,9 @@ const paymentSchema = new Schema(
     // Kept at 'usd' so existing Stripe accounts keep working; switch to 'ghs'
     // once the Stripe account can charge in Ghana cedis.
     checkoutCurrency: { type: String, enum: ['usd', 'ghs'], default: 'usd' },
+    stripeEnabled: { type: Boolean, default: true },
+    // Only takes effect once PAYSTACK_SECRET_KEY is set on the server.
+    paystackEnabled: { type: Boolean, default: true },
   },
   { _id: false },
 );

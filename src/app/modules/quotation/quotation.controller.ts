@@ -123,6 +123,7 @@ const acceptQuotation = catchAsync(async (req: Request, res: Response) => {
   const result = await QuotationServices.acceptQuotation(
     quotationId,
     customerId,
+    req.body?.provider,
   );
 
   return sendResponse(res, {

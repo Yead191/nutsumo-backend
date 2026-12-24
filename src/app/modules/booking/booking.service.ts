@@ -43,6 +43,8 @@ import { DisputeDecision } from './booking.interface';
 import { SettingsServices } from '../settings/settings.service';
 import { RewardServices } from '../reward/reward.service';
 import { RecurringPayments } from '../recurring/recurring.payment';
+import { PaystackServices } from '../payment/paystack.service';
+import { paystack, toPesewas } from '../../../helpers/paystack';
 
 const money = (value: number) => Number((Number(value) || 0).toFixed(2));
 
@@ -70,8 +72,9 @@ const hideTrackingPoint = (booking: any) => {
 const createBookingCheckoutSession = async (
   bookingId: string,
   customerId: string,
-  options: { redeemPoints?: boolean } = {},
+  options: { redeemPoints?: boolean; provider?: unknown } = {},
 ) => {
+  const provider = await SettingsServices.resolvePaymentProvider(options.provider);
   const booking = await Booking.findById(bookingId).populate([
     { path: 'customer', select: 'name email phone' },
     { path: 'artisan', select: 'name email phone' },
@@ -107,6 +110,20 @@ const createBookingCheckoutSession = async (
   // points on this one if the customer asked to.
   await RewardServices.applyToCheckout(booking as any, customerId, !!options.redeemPoints);
 
+  const isRecurring =
+    !!(booking as any).recurringPlan ||
+    !!(await Job.exists({ _id: jobDoc?._id || booking.job, 'recurrence.frequency': { $exists: true } }));
+
+  if (provider === 'paystack') {
+    const started = await PaystackServices.startBookingCheckout(booking, customerUser, isRecurring);
+    return {
+      ...started,
+      amountPayable: payableAmount(booking),
+      rewardPointsRedeemed: booking.rewardPointsRedeemed || 0,
+      rewardDiscount: booking.rewardDiscount || 0,
+    };
+  }
+
   const checkoutCurrency = await SettingsServices.getCheckoutCurrency();
   const line_items = [
     {
@@ -124,9 +141,6 @@ const createBookingCheckoutSession = async (
     },
   ];
 
-  const isRecurring =
-    !!(booking as any).recurringPlan ||
-    !!(await Job.exists({ _id: jobDoc?._id || booking.job, 'recurrence.frequency': { $exists: true } }));
   const session = await stripe.checkout.sessions.create({
     payment_method_types: ['card'],
     line_items,
@@ -156,9 +170,11 @@ const createBookingCheckoutSession = async (
   }
 
   booking.stripeSessionId = session.id;
+  booking.paymentProvider = 'stripe';
   await booking.save();
 
   return {
+    provider: 'stripe' as const,
     checkoutUrl: session.url,
     sessionId: session.id,
     amountPayable: payableAmount(booking),
@@ -170,7 +186,17 @@ const createBookingCheckoutSession = async (
 /**
  * 2. VERIFY BOOKING PAYMENT (FALLBACK VERIFICATION)
  */
-const verifyBookingPayment = async (sessionId: string, userId: string) => {
+const verifyBookingPayment = async (sessionId: string, userId: string, reference?: string) => {
+  if (reference) {
+    // Paystack return (?reference=...): verify with Paystack, then return the booking.
+    const result = await PaystackServices.verifyForUser(reference, userId);
+    if (!result.bookingId) throw new ApiError(StatusCodes.BAD_REQUEST, 'This payment is not for a booking');
+    return Booking.findById(result.bookingId).populate([
+      { path: 'customer', select: 'name image' },
+      { path: 'artisan', select: 'name image' },
+      { path: 'job', select: 'title location budget status' },
+    ]);
+  }
   if (!sessionId) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Session ID is required');
   }
@@ -1080,7 +1106,7 @@ const resolveDispute = async (
   payload: {
     decision: DisputeDecision;
     notes: string;
-    refundMethod?: 'STRIPE' | 'MANUAL';
+    refundMethod?: 'STRIPE' | 'PAYSTACK' | 'MANUAL';
     refundReference?: string;
   },
 ) => {
@@ -1137,7 +1163,23 @@ const resolveDispute = async (
       booking.paymentStatus === BOOKING_PAYMENT_STATUSES.PAID;
 
     if (wasPaid) {
-      if ((payload.refundMethod || 'STRIPE') === 'STRIPE') {
+      // Any method but MANUAL refunds through the provider the customer paid with.
+      if (payload.refundMethod !== 'MANUAL' && booking.paymentProvider === 'paystack') {
+        if (!booking.paystackReference) {
+          throw new ApiError(
+            StatusCodes.BAD_REQUEST,
+            'No Paystack payment was found for this booking. Refund it manually and record the reference.',
+          );
+        }
+        const refund = await paystack.refund({
+          transaction: booking.paystackReference,
+          amount: toPesewas(refundAmount),
+          merchant_note: `Dispute refund, booking #${booking.bookingNumber}`,
+        });
+        const refundRef = String(refund?.id || booking.paystackReference);
+        booking.refundId = refundRef;
+        resolution.refundReference = refundRef;
+      } else if (payload.refundMethod !== 'MANUAL') {
         const paymentIntent = booking.stripePaymentIntentId;
         if (!paymentIntent || !paymentIntent.startsWith('pi_')) {
           throw new ApiError(
@@ -1171,7 +1213,8 @@ const resolveDispute = async (
         total_price: refundAmount,
         payment_received: refundAmount,
         transaction_id: `REFUND-${booking.bookingNumber}`,
-        payment_method: payload.refundMethod === 'MANUAL' ? 'MANUAL' : 'card',
+        payment_method:
+          payload.refundMethod === 'MANUAL' ? 'MANUAL' : booking.paymentProvider === 'paystack' ? 'paystack' : 'card',
         status: TRANSACTION_STATUS.SUCCESS,
         type: TRANSACTION_TYPE.DEBIT,
         category: TRANSACTION_CATEGORY.SERVICE,
