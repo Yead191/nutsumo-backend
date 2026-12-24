@@ -37,11 +37,21 @@ app.post(
 ); /// stripe webhook
 // Paystack webhook: raw body, signature checked with PAYSTACK_SECRET_KEY.
 app.post('/api/paystack/webhook', express.raw({ type: '*/*', limit: '1mb' }), handlePaystackWebhook);
+// Our own servers (the website's server-side calls, nginx without
+// X-Forwarded-For) all share one IP; limiting them would block every user.
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const RATE_LIMIT_SKIP_IPS = new Set(
+  (process.env.RATE_LIMIT_SKIP_IPS || '').split(',').map(ip => ip.trim()).filter(Boolean),
+);
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: req =>
+    req.method === 'OPTIONS' ||
+    LOOPBACK.has(req.clientIp || '') ||
+    RATE_LIMIT_SKIP_IPS.has(req.clientIp || ''),
   keyGenerator: (req, res) => {
     if (!req.clientIp) {
       throw new ApiError(
@@ -72,13 +82,8 @@ app.use(
     },
   }),
 );
-app.use(requestIp.mw());
-app.use(limiter);
-//morgan
-app.use(Morgan.successHandler);
-app.use(Morgan.errorHandler);
-
-//body parser
+// CORS before the rate limiter, so even a 429 carries the CORS headers and
+// the browser shows the real error instead of a CORS failure.
 app.use(
   cors({
     origin: [
@@ -99,6 +104,13 @@ app.use(
     credentials: true,
   }),
 );
+app.use(requestIp.mw());
+app.use(limiter);
+//morgan
+app.use(Morgan.successHandler);
+app.use(Morgan.errorHandler);
+
+//body parser
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
