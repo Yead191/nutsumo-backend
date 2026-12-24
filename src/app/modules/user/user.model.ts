@@ -39,6 +39,11 @@ const userSchema = new Schema<IUser, UserModal>(
       type: String,
       default: '',
     },
+    // Set once the person types back a code we texted to `phone`.
+    phoneVerified: {
+      type: Boolean,
+      default: false,
+    },
     status: {
       type: String,
       enum: ['active', 'blocked', 'rejected', 'pending'],
@@ -181,6 +186,11 @@ const userSchema = new Schema<IUser, UserModal>(
         },
         oneTimeCode: {
           type: Number,
+          default: null,
+        },
+        // Where the current code was sent: 'sms' or 'email'.
+        channel: {
+          type: String,
           default: null,
         },
         expireAt: {

@@ -55,6 +55,14 @@ export default {
   google: {
     client_id: process.env.GOOGLE_CLIENT_ID,
   },
+  // Text messages (sign-up and password codes). Set either TWILIO_MESSAGING_SERVICE_SID
+  // or TWILIO_FROM_NUMBER (a Twilio number or approved sender ID, e.g. "Nutsumo").
+  twilio: {
+    accountSid: process.env.TWILIO_ACCOUNT_SID || '',
+    authToken: process.env.TWILIO_AUTH_TOKEN || '',
+    messagingServiceSid: process.env.TWILIO_MESSAGING_SERVICE_SID || '',
+    from: process.env.TWILIO_FROM_NUMBER || '',
+  },
   // WebRTC calls. TURN_URLS e.g. "turn:turn.example.com:3478,turns:turn.example.com:5349"
   turn: {
     stunUrls: (process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302').split(',').map(s => s.trim()).filter(Boolean),

@@ -22,14 +22,26 @@ import { ResetToken } from '../resetToken/resetToken.model';
 import { User } from '../user/user.model';
 import { IUser } from '../user/user.interface';
 import { Response } from 'express';
-import { AuthHelper } from './auth.helper';
+import { AuthHelper, CODE_TTL_MS, CodeChannel } from './auth.helper';
+import { normalizePhone } from '../../../shared/phone';
 import { USER_ROLES } from '../../../enums/user';
 import unlinkFile from '../../../shared/unlinkFile';
 import { NotificationServices } from '../notification/notification.service';
 import { ReferralServices } from '../referral/referral.service';
 
-/** How long an email code stays valid. Long enough for a slow inbox. */
-const CODE_TTL_MS = 10 * 60 * 1000;
+/** Find the account a code request is about, by email or phone. */
+const findByEmailOrPhone = async (email?: string, phone?: string, select = '') => {
+  if (email) return User.findOne({ email: email.trim().toLowerCase() }).select(select);
+  const normalized = normalizePhone(phone);
+  if (!normalized) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Please enter your phone number with the country code, e.g. +233 24 123 4567.',
+    );
+  }
+  // Older accounts may share a number: prefer the verified one, then the newest.
+  return User.findOne({ phone: normalized }).sort({ verified: -1, createdAt: -1 }).select(select);
+};
 
 
 const googleClient = new OAuth2Client(config.google?.client_id);
@@ -111,34 +123,24 @@ const loginUserFromDB = async (payload: ILoginData, res: Response) => {
   };
 };
 
-//forget password
-const forgetPasswordToDB = async (email: string) => {
-  const isExistUser = await User.isExistUserByEmail(email);
+//forget password: send a code by text or email, as the person chooses
+const forgetPasswordToDB = async (payload: {
+  email?: string;
+  phone?: string;
+  channel?: CodeChannel;
+}) => {
+  const isExistUser = await findByEmailOrPhone(payload.email, payload.phone);
   if (!isExistUser) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
   }
-
-  //send mail
-  const otp = generateOTP();
-  const value = {
-    otp,
-    email: isExistUser.email,
-  };
-  const forgetPassword = emailTemplate.resetPassword(value);
-  void emailHelper.sendCodeEmail(forgetPassword);
-
-  //save to DB
-  const authentication = {
-    oneTimeCode: otp,
-    expireAt: new Date(Date.now() + CODE_TTL_MS),
-  };
-  await User.findOneAndUpdate({ email }, { $set: { authentication } });
+  const channel: CodeChannel = payload.channel || (payload.phone && !payload.email ? 'sms' : 'email');
+  return AuthHelper.sendCode(isExistUser, channel);
 };
 
 //verify email
 const verifyEmailToDB = async (payload: IVerifyEmail) => {
-  const { email, oneTimeCode } = payload;
-  const isExistUser = await User.findOne({ email }).select('+authentication');
+  const { email, phone, oneTimeCode } = payload;
+  const isExistUser = await findByEmailOrPhone(email, phone, '+authentication');
   if (!isExistUser) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
   }
@@ -150,7 +152,10 @@ const verifyEmailToDB = async (payload: IVerifyEmail) => {
     );
   }
 
-  if (isExistUser.authentication?.oneTimeCode !== oneTimeCode) {
+  if (
+    !isExistUser.authentication?.oneTimeCode ||
+    isExistUser.authentication.oneTimeCode !== Number(oneTimeCode)
+  ) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'You provided wrong otp');
   }
 
@@ -164,13 +169,19 @@ const verifyEmailToDB = async (payload: IVerifyEmail) => {
 
   let message;
   let data;
+  // A code that came by text proves the person holds that phone.
+  const phoneProved = isExistUser.authentication?.channel === 'sms';
 
   if (!isExistUser.verified) {
     await User.findOneAndUpdate(
       { _id: isExistUser._id },
-      { verified: true, authentication: { oneTimeCode: null, expireAt: null } },
+      {
+        verified: true,
+        ...(phoneProved ? { phoneVerified: true } : {}),
+        authentication: { oneTimeCode: null, expireAt: null },
+      },
     );
-    message = 'Email verified successfully';
+    message = phoneProved ? 'Phone number verified successfully' : 'Email verified successfully';
 
     // Generate token so verified user can proceed directly
     const createToken = jwtHelper.createToken(
@@ -202,6 +213,7 @@ const verifyEmailToDB = async (payload: IVerifyEmail) => {
     await User.findOneAndUpdate(
       { _id: isExistUser._id },
       {
+        ...(phoneProved ? { phoneVerified: true } : {}),
         authentication: {
           isResetPassword: true,
           oneTimeCode: null,
@@ -348,6 +360,22 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Email already exist!');
   }
 
+  // Sign-up is confirmed by a code texted to this phone.
+  const normalizedPhone = normalizePhone(phone);
+  if (!normalizedPhone) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Please enter your phone number with the country code, e.g. +233 24 123 4567.',
+    );
+  }
+  const phoneTaken = await User.exists({ phone: normalizedPhone, verified: true });
+  if (phoneTaken) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'This phone number is already used by another account. Sign in, or use a different number.',
+    );
+  }
+
   const isArtisan = role === USER_ROLES.ARTISAN;
 
   const data: Partial<IUser> = {
@@ -355,7 +383,8 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     email,
     password,
     role: isArtisan ? USER_ROLES.ARTISAN : USER_ROLES.USER,
-    phone: phone || '',
+    phone: normalizedPhone,
+    phoneVerified: false,
     trade: trade || '',
     verified: false,
     status: isArtisan ? 'pending' : 'active',
@@ -363,7 +392,7 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
   };
   data.signupIp = signupIp || '';
   data.deviceIds = deviceId ? [deviceId] : [];
-  const referrerId = await ReferralServices.resolveReferrer(referralCode, { email, phone });
+  const referrerId = await ReferralServices.resolveReferrer(referralCode, { email, phone: normalizedPhone });
   if (referrerId) {
     data.referredBy = referrerId;
     data.referredAt = new Date();
@@ -372,6 +401,17 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
   if (!createUser) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create user');
   }
+
+  // Text the code. If Twilio isn't set up yet, email it so sign-up still works.
+  // If the number can't receive texts, undo the sign-up so they can fix the number.
+  let verification: { channel: CodeChannel; sentTo: string };
+  try {
+    verification = await AuthHelper.sendCode(createUser, AuthHelper.preferredChannel(createUser), 'verify');
+  } catch (error) {
+    await User.deleteOne({ _id: createUser._id });
+    throw error;
+  }
+
   if (referrerId) {
     void ReferralServices.onReferredSignup(referrerId, createUser, { deviceId, ip: signupIp });
   }
@@ -381,27 +421,9 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
     refId: createUser._id,
     path: `/users/${createUser._id}`,
   });
-  //send email
-  const otp = generateOTP();
-  const values = {
-    name: createUser.name,
-    otp: otp,
-    email: createUser.email!,
-  };
-  const createAccountTemplate = emailTemplate.createAccount(values);
-  void emailHelper.sendCodeEmail(createAccountTemplate);
 
-  //save to DB
-  const authentication = {
-    oneTimeCode: otp,
-    expireAt: new Date(Date.now() + CODE_TTL_MS),
-  };
-  await User.findOneAndUpdate(
-    { _id: createUser._id },
-    { $set: { authentication } },
-  );
-
-  return createUser;
+  const { password: _password, authentication: _auth, ...safeUser } = createUser.toObject();
+  return { ...safeUser, verification };
 };
 
 const registerVendorToDB = async (payload: any, res: Response) => {

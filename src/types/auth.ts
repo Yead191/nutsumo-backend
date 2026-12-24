@@ -1,7 +1,8 @@
 import { USER_ROLES } from "../enums/user";
 
 export type IVerifyEmail = {
-  email: string;
+  email?: string;
+  phone?: string;
   oneTimeCode: number;
 };
 

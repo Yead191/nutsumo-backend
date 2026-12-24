@@ -20,6 +20,7 @@ export interface IUser {
 
   mustChangePassword: boolean;
   phone?: string;
+  phoneVerified?: boolean;
   location?: string;
   postCode?: string;
   serviceLatitude?: number;
@@ -82,6 +83,7 @@ export interface IUser {
   authentication?: {
     isResetPassword: boolean;
     oneTimeCode: number;
+    channel?: 'sms' | 'email' | null;
     expireAt: Date;
   };
 }

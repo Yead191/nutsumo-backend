@@ -17,6 +17,15 @@ const codeLimiter = rateLimit({
   message: { success: false, message: 'Too many attempts. Please wait a few minutes and try again.' },
 });
 
+// Each code request may send a paid text message: cap them per IP.
+// Generous enough for many people behind one mobile carrier IP.
+const sendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many code requests. Please wait a few minutes and try again.' },
+});
 
 router.post(
   '/login',
@@ -32,6 +41,15 @@ router.post(
 
 router.post(
   '/forget-password',
+  sendLimiter,
+  validateRequest(AuthValidation.createForgetPasswordZodSchema),
+  AuthController.forgetPassword,
+);
+
+// Resend a sign-up or reset code, by text or email (same as forget-password).
+router.post(
+  '/resend-otp',
+  sendLimiter,
   validateRequest(AuthValidation.createForgetPasswordZodSchema),
   AuthController.forgetPassword,
 );
@@ -58,6 +76,7 @@ router.post(
 // router.post('/register', validateRequest(AuthValidation.createRegisterZodSchema), AuthController.registerUser)
 router.post(
   '/register',
+  sendLimiter,
   validateRequest(AuthValidation.createRegisterUserZodSchema),
   AuthController.registerUser,
 );
@@ -68,8 +87,10 @@ router.post(
   AuthController.registerVendor,
 );
 
+// Only the signed-in person can send or read their own ID documents.
 router.post(
   '/verify-identity',
+  auth(),
   fileUploadHandler([
     { name: 'nidFront' },
     { name: 'nidBack' },
@@ -78,6 +99,6 @@ router.post(
   AuthController.verifyIdentity,
 );
 
-router.get('/identity-status', AuthController.getIdentityStatus);
+router.get('/identity-status', auth(), AuthController.getIdentityStatus);
 
 export const AuthRoutes = router;

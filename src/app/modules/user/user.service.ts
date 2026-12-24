@@ -6,6 +6,7 @@ import { emailHelper } from '../../../helpers/emailHelper';
 import { emailTemplate } from '../../../shared/emailTemplate';
 import unlinkFile from '../../../shared/unlinkFile';
 import generateOTP from '../../../util/generateOTP';
+import { normalizePhone } from '../../../shared/phone';
 import { IUser } from './user.interface';
 import { User } from './user.model';
 import { ArtisanProfile } from '../artisanProfile/artisanProfile.model';
@@ -138,7 +139,20 @@ const updateProfileToDB = async (
   // Common User & Artisan Fields
   if (payload.name !== undefined) updateData.name = payload.name;
   if (payload.image !== undefined) updateData.image = payload.image;
-  if (payload.phone !== undefined) updateData.phone = payload.phone;
+  if (payload.phone !== undefined && payload.phone !== isExistUser.phone) {
+    // A new number must be in international form and is no longer verified.
+    const phone = payload.phone ? normalizePhone(payload.phone) : '';
+    if (phone === null) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'Please enter your phone number with the country code, e.g. +233 24 123 4567.',
+      );
+    }
+    if (phone !== isExistUser.phone) {
+      updateData.phone = phone;
+      updateData.phoneVerified = false;
+    }
+  }
   if (payload.location !== undefined) updateData.location = payload.location;
   if (payload.trade !== undefined) updateData.trade = payload.trade;
   if (payload.postCode !== undefined) updateData.postCode = payload.postCode;

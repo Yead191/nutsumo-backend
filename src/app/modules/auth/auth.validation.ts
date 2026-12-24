@@ -1,11 +1,21 @@
 import { z } from 'zod';
 import { USER_ROLES } from '../../../enums/user';
 
+const emailOrPhone = (body: { email?: string; phone?: string }) =>
+  Boolean(body.email?.trim() || body.phone?.trim());
+const EMAIL_OR_PHONE = { message: 'Email or phone number is required', path: ['email'] };
+
 const createVerifyEmailZodSchema = z.object({
-  body: z.object({
-    email: z.string({ required_error: 'Email is required' }),
-    oneTimeCode: z.number({ required_error: 'One time code is required' }),
-  }),
+  body: z
+    .object({
+      email: z.string().optional(),
+      phone: z.string().optional(),
+      oneTimeCode: z.coerce.number({
+        required_error: 'One time code is required',
+        invalid_type_error: 'One time code must be a number',
+      }),
+    })
+    .refine(emailOrPhone, EMAIL_OR_PHONE),
 });
 
 const createLoginZodSchema = z.object({
@@ -16,10 +26,15 @@ const createLoginZodSchema = z.object({
   }),
 });
 
+// Also used to resend a sign-up code. `channel` is where the code goes.
 const createForgetPasswordZodSchema = z.object({
-  body: z.object({
-    email: z.string({ required_error: 'Email is required' }),
-  }),
+  body: z
+    .object({
+      email: z.string().optional(),
+      phone: z.string().optional(),
+      channel: z.enum(['sms', 'email']).optional(),
+    })
+    .refine(emailOrPhone, EMAIL_OR_PHONE),
 });
 
 const createResetPasswordZodSchema = z.object({
@@ -71,7 +86,10 @@ const createRegisterUserZodSchema = z.object({
       })
       .min(8, 'Password must be at least 8 characters'),
 
-    phone: z.string().optional(),
+    phone: z
+      .string({ required_error: 'Phone number is required' })
+      .trim()
+      .min(8, 'Please enter your phone number with the country code'),
     role: z.enum([USER_ROLES.USER, USER_ROLES.ARTISAN]).optional(),
     trade: z.string().optional(),
     referralCode: z.string().trim().max(32).optional(),

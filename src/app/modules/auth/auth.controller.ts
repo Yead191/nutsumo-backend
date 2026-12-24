@@ -38,14 +38,16 @@ const loginUser = catchAsync(async (req: Request, res: Response) => {
 });
 
 const forgetPassword = catchAsync(async (req: Request, res: Response) => {
-  const email = req.body.email;
-  const result = await AuthService.forgetPasswordToDB(email);
+  const { email, phone, channel } = req.body;
+  const result = await AuthService.forgetPasswordToDB({ email, phone, channel });
 
   sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
     message:
-      'Please check your email. We have sent you a one-time passcode (OTP).',
+      result.channel === 'sms'
+        ? `We have sent a one-time passcode (OTP) to ${result.sentTo}.`
+        : 'Please check your email. We have sent you a one-time passcode (OTP).',
     data: result,
   });
 });
@@ -80,10 +82,15 @@ const registerUser = catchAsync(async (req: Request, res: Response) => {
   userData.deviceId = deviceIdOf(req);
   userData.signupIp = req.ip || '';
   const result = await AuthService.registerUserToDB(userData, res);
+  if (res.headersSent) return; // already answered: unverified account, code resent
+  const sentTo = (result as any)?.verification;
   sendResponse(res, {
     success: true,
     statusCode: StatusCodes.OK,
-    message: 'User registered successfully.',
+    message:
+      sentTo?.channel === 'sms'
+        ? `Account created. We sent a verification code to ${sentTo.sentTo}.`
+        : 'Account created. Please check your email for the verification code.',
     data: result,
   });
 });
@@ -129,11 +136,9 @@ const verifyIdentity = catchAsync(async (req: Request, res: Response) => {
   const selfie = getSingleFilePath(req.files, 'selfie');
 
   const userId = (req as any).user?.id || (req as any).user?._id;
-  const email = req.body?.email || (req as any).user?.email;
 
   const result = await AuthService.verifyIdentityToDB({
     userId,
-    email,
     idCardFront,
     idCardBack,
     selfie,
@@ -150,12 +155,8 @@ const verifyIdentity = catchAsync(async (req: Request, res: Response) => {
 
 const getIdentityStatus = catchAsync(async (req: Request, res: Response) => {
   const userId = (req as any).user?.id || (req as any).user?._id;
-  const email = (req.query?.email as string) || (req as any).user?.email;
 
-  const result = await AuthService.getIdentityStatusFromDB({
-    userId,
-    email,
-  });
+  const result = await AuthService.getIdentityStatusFromDB({ userId });
 
   sendResponse(res, {
     success: true,
