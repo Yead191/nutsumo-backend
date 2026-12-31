@@ -5,6 +5,7 @@ import { User } from '../user/user.model';
 import { emailTemplate } from '../../../shared/emailTemplate';
 import { emailHelper } from '../../../helpers/emailHelper';
 import { smsHelper } from '../../../helpers/smsHelper';
+import { firebaseHelper } from '../../../helpers/firebaseHelper';
 import ApiError from '../../../errors/ApiError';
 import { errorLogger } from '../../../shared/logger';
 import { maskEmail, maskPhone } from '../../../shared/phone';
@@ -22,16 +23,27 @@ type CodeTarget = {
   verified?: boolean;
 };
 
-/** Text the code when the account has a phone and SMS is set up, else email it. */
-const preferredChannel = (user: CodeTarget): CodeChannel =>
-  user.phone && smsHelper.isConfigured() ? 'sms' : 'email';
+/**
+ * Options from the app or website asking for a code. `firebase`: the client
+ * can verify the phone with Firebase itself (it sends `phoneVerifier:
+ * "firebase"`). Older clients don't, and keep getting a code by text or email.
+ */
+export type CodeOptions = { firebase?: boolean };
+
+/** True when this client verifies phones with Firebase and the server is set up for it. */
+const usesFirebase = (opts?: CodeOptions) => Boolean(opts?.firebase) && firebaseHelper.isConfigured();
+
+/** Text the code (or verify by Firebase) when the account has a phone, else email it. */
+const preferredChannel = (user: CodeTarget, opts?: CodeOptions): CodeChannel =>
+  user.phone && (usesFirebase(opts) || smsHelper.isConfigured()) ? 'sms' : 'email';
 
 const smsText = (otp: number, purpose: 'verify' | 'reset') =>
   purpose === 'verify'
     ? `Your Nutsumo verification code is ${otp}. It expires in 10 minutes. Never share it with anyone.`
     : `Your Nutsumo password reset code is ${otp}. It expires in 10 minutes. If you didn't ask for it, ignore this message.`;
 
-export type CodeSent = { channel: CodeChannel; sentTo: string; fellBack?: boolean };
+/** `firebase`: no code was sent by us; the client verifies the phone with Firebase. */
+export type CodeSent = { channel: CodeChannel | 'firebase'; sentTo: string; fellBack?: boolean };
 
 const saveCode = async (userId: unknown, channel: CodeChannel) => {
   const otp = generateOTP();
@@ -78,6 +90,7 @@ const sendCode = async (
   user: CodeTarget,
   channel: CodeChannel,
   purpose: 'verify' | 'reset' = user.verified ? 'reset' : 'verify',
+  opts?: CodeOptions,
 ): Promise<CodeSent> => {
   if (channel === 'email') return emailCode(user, purpose);
 
@@ -87,6 +100,9 @@ const sendCode = async (
       'This account has no phone number. Please choose email instead.',
     );
   }
+
+  // The client sends the text through Firebase and proves it with /auth/verify-phone.
+  if (usesFirebase(opts)) return { channel: 'firebase', sentTo: maskPhone(user.phone) };
 
   const fallBack = async (reason: unknown) => {
     errorLogger.error('Text message failed, emailing the code instead', reason);
@@ -116,6 +132,7 @@ const sendCode = async (
 
 /** The message shown after a code is sent, e.g. "We sent a code to +233 ••• ••• 567." */
 const sentMessage = (sent: CodeSent, lead: string) => {
+  if (sent.channel === 'firebase') return `${lead} Verify your phone number ${sent.sentTo} to continue.`;
   if (sent.fellBack) {
     return `${lead} We couldn't send a text message right now, so we emailed your code to ${sent.sentTo}.`;
   }
@@ -126,17 +143,17 @@ const sentMessage = (sent: CodeSent, lead: string) => {
  * Someone tried to sign in or sign up again before verifying: send a fresh
  * code (by text when possible, email otherwise) and tell the app where it went.
  */
-const unverifiedAccountHandle = async (email: string, response: Response) => {
+const unverifiedAccountHandle = async (email: string, response: Response, opts?: CodeOptions) => {
   const user = await User.findOne({ email });
   if (!user) throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
 
-  const sent = await sendCode(user, preferredChannel(user), 'verify');
+  const sent = await sendCode(user, preferredChannel(user, opts), 'verify', opts);
 
   response.status(400).json({
     success: false,
     statusCode: 400,
     message: sentMessage(sent, 'Account is not verified.'),
-    suggestRoute: '/api/v1/auth/verify-email',
+    suggestRoute: sent.channel === 'firebase' ? '/api/v1/auth/verify-phone' : '/api/v1/auth/verify-email',
     email,
     channel: sent.channel,
     sentTo: sent.sentTo,

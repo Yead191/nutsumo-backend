@@ -61,6 +61,13 @@ router.post(
   AuthController.verifyEmail,
 );
 
+// Phone verified with Firebase: the app or website sends the Firebase ID token.
+router.post(
+  '/verify-phone',
+  codeLimiter,
+  validateRequest(AuthValidation.createVerifyPhoneZodSchema),
+  AuthController.verifyPhone,
+);
 router.post(
   '/reset-password',
   validateRequest(AuthValidation.createResetPasswordZodSchema),

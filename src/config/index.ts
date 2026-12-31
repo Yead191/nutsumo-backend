@@ -62,6 +62,11 @@ export default {
   },
   // Text messages (sign-up and password codes). Set either TWILIO_MESSAGING_SERVICE_SID
   // or TWILIO_FROM_NUMBER (a Twilio number or approved sender ID, e.g. "Nutsumo").
+  // Phone codes sent by Firebase Authentication (the app and website send the
+  // SMS; we only check the ID token Firebase gives back). Public project ID.
+  firebase: {
+    projectId: process.env.FIREBASE_PROJECT_ID || '',
+  },
   twilio: {
     accountSid: process.env.TWILIO_ACCOUNT_SID || '',
     authToken: process.env.TWILIO_AUTH_TOKEN || '',

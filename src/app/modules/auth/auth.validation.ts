@@ -18,6 +18,14 @@ const createVerifyEmailZodSchema = z.object({
     .refine(emailOrPhone, EMAIL_OR_PHONE),
 });
 
+const createVerifyPhoneZodSchema = z.object({
+  body: z.object({
+    idToken: z.string({ required_error: 'Phone verification token is required' }).min(20),
+    email: z.string().optional(),
+    phone: z.string().optional(),
+  }),
+});
+
 const createLoginZodSchema = z.object({
   body: z.object({
     email: z.string({ required_error: 'Email is required' }),
@@ -203,6 +211,7 @@ const googleLoginZodSchema = z.object({
 
 export const AuthValidation = {
   createVerifyEmailZodSchema,
+  createVerifyPhoneZodSchema,
   createForgetPasswordZodSchema,
   createLoginZodSchema,
   createResetPasswordZodSchema,

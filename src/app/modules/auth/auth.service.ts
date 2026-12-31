@@ -24,6 +24,7 @@ import { IUser } from '../user/user.interface';
 import { Response } from 'express';
 import { AuthHelper, CODE_TTL_MS, CodeChannel, CodeSent } from './auth.helper';
 import { normalizePhone } from '../../../shared/phone';
+import { firebaseHelper } from '../../../helpers/firebaseHelper';
 import { USER_ROLES } from '../../../enums/user';
 import unlinkFile from '../../../shared/unlinkFile';
 import { NotificationServices } from '../notification/notification.service';
@@ -58,7 +59,9 @@ const loginUserFromDB = async (payload: ILoginData, res: Response) => {
   }
   // 1. Check verified status first (applies to all users/vendors)
   if (!isExistUser.verified) {
-    return await AuthHelper.unverifiedAccountHandle(email, res);
+    return await AuthHelper.unverifiedAccountHandle(email, res, {
+      firebase: payload.phoneVerifier === 'firebase',
+    });
   }
 
   // 2. Check user status (blocked/pending)
@@ -128,13 +131,16 @@ const forgetPasswordToDB = async (payload: {
   email?: string;
   phone?: string;
   channel?: CodeChannel;
+  phoneVerifier?: string;
 }) => {
   const isExistUser = await findByEmailOrPhone(payload.email, payload.phone);
   if (!isExistUser) {
     throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
   }
   const channel: CodeChannel = payload.channel || (payload.phone && !payload.email ? 'sms' : 'email');
-  return AuthHelper.sendCode(isExistUser, channel);
+  return AuthHelper.sendCode(isExistUser, channel, undefined, {
+    firebase: payload.phoneVerifier === 'firebase',
+  });
 };
 
 //verify email
@@ -167,10 +173,21 @@ const verifyEmailToDB = async (payload: IVerifyEmail) => {
     );
   }
 
-  let message;
-  let data;
   // A code that came by text proves the person holds that phone.
   const phoneProved = isExistUser.authentication?.channel === 'sms';
+  return completeVerification(isExistUser, phoneProved);
+};
+
+/**
+ * After a code or a Firebase phone check: verify a new account (and sign it
+ * in), or, for a verified one, hand out a password reset token.
+ */
+const completeVerification = async (
+  isExistUser: NonNullable<Awaited<ReturnType<typeof findByEmailOrPhone>>>,
+  phoneProved: boolean,
+) => {
+  let message;
+  let data;
 
   if (!isExistUser.verified) {
     await User.findOneAndUpdate(
@@ -234,6 +251,25 @@ const verifyEmailToDB = async (payload: IVerifyEmail) => {
     data = createToken;
   }
   return { data, message };
+};
+
+/**
+ * Verify by Firebase: the app or website sent the text through Firebase and
+ * gives us the ID token. The number it proves must be the account's number.
+ */
+const verifyPhoneToDB = async (payload: { idToken: string; email?: string; phone?: string }) => {
+  const phone = await firebaseHelper.verifyPhoneToken(payload.idToken);
+  const isExistUser = await findByEmailOrPhone(payload.email, payload.email ? undefined : phone, '+authentication');
+  if (!isExistUser) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
+  }
+  if (isExistUser.phone !== phone) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      "This phone number doesn't match your account. Use the number you signed up with.",
+    );
+  }
+  return completeVerification(isExistUser, true);
 };
 
 //forget password
@@ -347,6 +383,7 @@ const changePasswordToDB = async (
 
 const registerUserToDB = async (payload: IRegisterData, res: Response) => {
   const { name, email, password, role, phone, trade, referralCode, deviceId, signupIp } = payload;
+  const codeOptions = { firebase: payload.phoneVerifier === 'firebase' };
   const isExist = await User.findOne({ email: payload.email });
   if (isExist) {
     if (isExist.status === 'blocked')
@@ -355,7 +392,7 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
         'You don’t have permission to access this content.It looks like your account has been deactivated.',
       );
     if (!isExist.verified) {
-      return await AuthHelper.unverifiedAccountHandle(payload.email!, res);
+      return await AuthHelper.unverifiedAccountHandle(payload.email!, res, codeOptions);
     }
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Email already exist!');
   }
@@ -406,7 +443,12 @@ const registerUserToDB = async (payload: IRegisterData, res: Response) => {
   // If neither works, undo the sign-up so they can try again.
   let verification: CodeSent;
   try {
-    verification = await AuthHelper.sendCode(createUser, AuthHelper.preferredChannel(createUser), 'verify');
+    verification = await AuthHelper.sendCode(
+      createUser,
+      AuthHelper.preferredChannel(createUser, codeOptions),
+      'verify',
+      codeOptions,
+    );
   } catch (error) {
     await User.deleteOne({ _id: createUser._id });
     throw error;
@@ -713,6 +755,7 @@ const getIdentityStatusFromDB = async (payload: {
 
 export const AuthService = {
   verifyEmailToDB,
+  verifyPhoneToDB,
   loginUserFromDB,
   loginWithGoogleToDB,
   forgetPasswordToDB,

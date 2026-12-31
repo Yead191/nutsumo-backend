@@ -23,6 +23,19 @@ const verifyEmail = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// Phone verified with Firebase by the app or website.
+const verifyPhone = catchAsync(async (req: Request, res: Response) => {
+  const { idToken, email, phone } = req.body;
+  const result = await AuthService.verifyPhoneToDB({ idToken, email, phone });
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: result.message,
+    data: result.data,
+  });
+});
+
 const loginUser = catchAsync(async (req: Request, res: Response) => {
   const { ...loginData } = req.body;
   const result = await AuthService.loginUserFromDB(loginData, res);
@@ -39,8 +52,8 @@ const loginUser = catchAsync(async (req: Request, res: Response) => {
 });
 
 const forgetPassword = catchAsync(async (req: Request, res: Response) => {
-  const { email, phone, channel } = req.body;
-  const result = await AuthService.forgetPasswordToDB({ email, phone, channel });
+  const { email, phone, channel, phoneVerifier } = req.body;
+  const result = await AuthService.forgetPasswordToDB({ email, phone, channel, phoneVerifier });
 
   sendResponse(res, {
     success: true,
@@ -163,6 +176,7 @@ const getIdentityStatus = catchAsync(async (req: Request, res: Response) => {
 
 export const AuthController = {
   verifyEmail,
+  verifyPhone,
   loginUser,
   loginWithGoogle,
   forgetPassword,
