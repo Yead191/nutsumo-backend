@@ -7,8 +7,7 @@ import { logger } from '../../../shared/logger';
 import { SUPPORT_PARTICIPANT, userRoom } from '../chat/chat.constants';
 import { USER_ROLES } from '../../../enums/user';
 import { Conversation } from '../chat/chat.model';
-import { Booking } from '../booking/booking.model';
-import { BOOKING_STATUSES } from '../booking/booking.constants';
+import { ContactAccessService } from '../chat/chat.access';
 import { User } from '../user/user.model';
 import { NotificationServices } from '../notification/notification.service';
 import { sendPushToUsers } from '../../../helpers/pushHelper';
@@ -96,37 +95,32 @@ const getIceServers = (userId: string) => {
 };
 
 /**
- * Who may call whom: the two users must share a chat conversation or a
- * booking that was not cancelled. Phone numbers are never exchanged; the
- * call runs inside Nutsumo.
+ * Who may call whom: a customer and a professional with a paid booking that
+ * is still running (see chat/chat.access). Phone numbers are never exchanged;
+ * the call runs inside Nutsumo.
  *
  * Staff (admins with the "support" section) may call any customer or
  * professional, as the Nutsumo team. People can't call staff.
  */
-const canCall = async (a: string, b: string) => {
+const callAccess = async (a: string, b: string): Promise<{ allowed: boolean; reason?: string }> => {
   const [caller, callee] = await Promise.all([
     User.findById(a).select('role staffPermissions').lean(),
     User.findById(b).select('role').lean(),
   ]);
-  if (!caller || !callee) return false;
-  if (isStaffRole(callee.role)) return false;
+  if (!caller || !callee) return { allowed: false, reason: 'This person is not available' };
+  if (isStaffRole(callee.role)) return { allowed: false, reason: 'You cannot call the Nutsumo team.' };
   if (isStaffRole(caller.role)) {
     const sections = (caller as any).staffPermissions as string[] | undefined;
-    return caller.role === USER_ROLES.SUPER_ADMIN || !Array.isArray(sections) || sections.includes('support');
+    const allowed =
+      caller.role === USER_ROLES.SUPER_ADMIN || !Array.isArray(sections) || sections.includes('support');
+    return allowed ? { allowed } : { allowed, reason: 'You need the support section to call people.' };
   }
 
-  const [conversation, booking] = await Promise.all([
-    Conversation.exists({ participants: { $all: [a, b] } }),
-    Booking.exists({
-      $or: [
-        { customer: a, artisan: b },
-        { customer: b, artisan: a },
-      ],
-      status: { $ne: BOOKING_STATUSES.CANCELLED },
-    }),
-  ]);
-  return Boolean(conversation || booking);
+  const access = await ContactAccessService.between(a, b);
+  return access.canCall ? { allowed: true } : { allowed: false, reason: access.reason };
 };
+
+const canCall = async (a: string, b: string) => (await callAccess(a, b)).allowed;
 
 /** Ends calls that stopped sending heartbeats (crashed tab, lost server). */
 const expireStaleCalls = async (userId: string) => {
@@ -230,10 +224,11 @@ const startCall = async (
   if (!callee || callee.status === 'blocked') {
     throw new ApiError(StatusCodes.NOT_FOUND, 'This person is not available');
   }
-  if (!(await canCall(callerId, calleeId))) {
+  const access = await callAccess(callerId, calleeId);
+  if (!access.allowed) {
     throw new ApiError(
       StatusCodes.FORBIDDEN,
-      'You can call people you have a conversation or booking with.',
+      access.reason || ContactAccessService.ENDED_REASON,
     );
   }
   if (await isBusy(callerId)) {
@@ -395,6 +390,7 @@ const getActiveCall = async (userId: string) => {
 export const CallServices = {
   getIceServers,
   canCall,
+  callAccess,
   startCall,
   acceptCall,
   declineCall,

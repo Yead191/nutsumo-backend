@@ -4,8 +4,7 @@ import ApiError from '../../../errors/ApiError';
 import { USER_ROLES } from '../../../enums/user';
 import { User } from '../user/user.model';
 import { Job } from '../job/job.model';
-import { Quotation } from '../quotation/quotation.model';
-import { Booking } from '../booking/booking.model';
+import { ContactAccessService } from './chat.access';
 import { Conversation, Message } from './chat.model';
 import { CHAT_EVENTS, SUPPORT_PARTICIPANT, TEAM_KEY, userRoom } from './chat.constants';
 import { maskContactInfo } from '../../../shared/contactPrivacy';
@@ -39,8 +38,8 @@ const assertParticipant = async (conversationId: string, userId: string) => {
 };
 
 /**
- * Customers may message any artisan. Artisans may only open a chat with a
- * customer they already have a quotation or booking with (prevents cold spam).
+ * Chats are between a customer and a professional, and only once the customer
+ * has paid for a booking between them (see chat.access).
  */
 const assertCanStart = async (
   starter: { _id: Types.ObjectId; role: string },
@@ -53,20 +52,20 @@ const assertCanStart = async (
       'Chats are only available between customers and professionals',
     );
   }
-  if (starter.role === USER_ROLES.ARTISAN) {
-    const link = { artisan: starter._id, customer: other._id };
-    const [quotation, booking] = await Promise.all([
-      Quotation.exists(link),
-      Booking.exists(link),
-    ]);
-    if (!quotation && !booking) {
-      throw new ApiError(
-        StatusCodes.FORBIDDEN,
-        'You can message a customer after you send them a quotation',
-      );
-    }
+  const access = await ContactAccessService.between(
+    starter._id.toString(),
+    other._id.toString(),
+  );
+  if (!access.canMessage) {
+    throw new ApiError(StatusCodes.FORBIDDEN, access.reason || ContactAccessService.NOT_PAID_REASON);
   }
 };
+
+/** The other person in a direct conversation. */
+const otherParticipant = (participants: unknown[], userId: string) =>
+  participants
+    .map(p => String((p as { _id?: unknown })?._id ?? p))
+    .find(id => id !== userId);
 
 const startConversation = async (
   userId: string,
@@ -110,9 +109,14 @@ const startConversation = async (
     }
   }
 
-  return Conversation.findById(conversation._id)
+  const populated = await Conversation.findById(conversation._id)
     .populate('participants', PARTICIPANT_FIELDS)
-    .populate('job', 'title status budget');
+    .populate('job', 'title status budget')
+    .lean();
+  return {
+    ...populated!,
+    access: await ContactAccessService.between(userId, participantId),
+  };
 };
 
 const getMyConversations = async (userId: string) => {
@@ -122,10 +126,27 @@ const getMyConversations = async (userId: string) => {
     .populate('job', 'title status budget')
     .lean();
 
-  return conversations.map(c => ({
-    ...decorate(c),
-    unreadCount: Number((c.unread as unknown as Record<string, number>)?.[userId] || 0),
-  }));
+  const others = conversations
+    .filter(c => c.kind !== 'SUPPORT')
+    .map(c => otherParticipant(c.participants, userId))
+    .filter((id): id is string => Boolean(id));
+  const accessByOther = await ContactAccessService.forMany(userId, others);
+
+  return conversations.map(c => {
+    const other = c.kind === 'SUPPORT' ? undefined : otherParticipant(c.participants, userId);
+    return {
+      ...decorate(c),
+      unreadCount: Number((c.unread as unknown as Record<string, number>)?.[userId] || 0),
+      access:
+        c.kind === 'SUPPORT'
+          ? ContactAccessService.SUPPORT_ACCESS
+          : (other && accessByOther.get(other)) || {
+              canMessage: false,
+              canCall: false,
+              reason: ContactAccessService.NOT_PAID_REASON,
+            },
+    };
+  });
 };
 
 /** The user's conversation with the Nutsumo team, created on first use. */
@@ -142,6 +163,7 @@ const openMySupport = async (userId: string) => {
   return {
     ...decorate(conversation!),
     unreadCount: Number((conversation!.unread as unknown as Record<string, number>)?.[userId] || 0),
+    access: ContactAccessService.SUPPORT_ACCESS,
   };
 };
 
@@ -182,6 +204,15 @@ const sendMessage = async (
   }
 
   const isSupport = conversation.kind === 'SUPPORT';
+  if (!isSupport) {
+    const other = otherParticipant(conversation.participants, userId);
+    const access = other
+      ? await ContactAccessService.between(userId, other)
+      : { canMessage: false, reason: ContactAccessService.NOT_PAID_REASON };
+    if (!access.canMessage) {
+      throw new ApiError(StatusCodes.FORBIDDEN, access.reason || ContactAccessService.NOT_PAID_REASON);
+    }
+  }
   // Keep communication on Nutsumo: hide phone numbers, emails and messenger
   // links so neither side can take the job off the platform. Talking to the
   // Nutsumo team is the exception: people may need to share their details.

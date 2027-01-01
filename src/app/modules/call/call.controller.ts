@@ -49,7 +49,7 @@ const canCall = catchAsync(async (req: Request, res: Response) => {
     statusCode: StatusCodes.OK,
     success: true,
     message: 'Call permission checked',
-    data: { allowed: await CallServices.canCall(req.user.id, String(req.params.userId)) },
+    data: await CallServices.callAccess(req.user.id, String(req.params.userId)),
   });
 });
 
